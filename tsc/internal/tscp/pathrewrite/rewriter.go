@@ -28,27 +28,13 @@ type textModeResolver interface {
 	GetDefaultResolutionModeForFile(file ast.HasFileName) core.ResolutionMode
 }
 
-// liveResolver is a last-resort optional capability for specifiers that
-// were never walked by the file loader at all — notably the automatic JSX
-// runtime import (e.g. "react/jsx-runtime", or a relative path from
-// jsxImportSource) that the checker resolves for itself via its own
-// resolveExternalModule call, never recording an entry in the program's
-// resolvedModules cache the way a real import/export statement would.
-// Both cache-based tiers above therefore always miss for it; this tier
-// performs a fresh resolution instead of a cache lookup, at real
-// filesystem cost, so it only runs once the cheaper tiers have failed.
-type liveResolver interface {
-	ResolveModuleName(moduleName string, containingFile string, resolutionMode core.ResolutionMode) *module.ResolvedModule
-}
-
 // hostRewriter rewrites specifiers using the compiler's own resolution
 // results. It holds only immutable references and is safe for concurrent
 // use across files.
 type hostRewriter struct {
-	resolver                  moduleResolver
-	options                   *Options
-	useCaseSensitiveFileNames bool
-	currentDirectory          string
+	resolver        moduleResolver
+	options         *Options
+	caseSensitivity tspath.CaseSensitivity
 }
 
 var _ ModuleSpecifierRewriter = (*hostRewriter)(nil)
@@ -65,10 +51,9 @@ func NewHostRewriter(host printer.EmitHost, options *Options) ModuleSpecifierRew
 		options = defaultOptions()
 	}
 	return &hostRewriter{
-		resolver:                  resolver,
-		options:                   options,
-		useCaseSensitiveFileNames: host.UseCaseSensitiveFileNames(),
-		currentDirectory:          host.GetCurrentDirectory(),
+		resolver:        resolver,
+		options:         options,
+		caseSensitivity: host.CaseSensitivity(),
 	}
 }
 
@@ -89,7 +74,7 @@ func (r *hostRewriter) RewriteModuleSpecifier(context RewriteContext, specifier 
 	}
 	// Never rewrite package imports: a specifier resolving into
 	// node_modules must keep its published form.
-	if resolved.IsExternalLibraryImport || strings.Contains(resolved.ResolvedFileName, "/node_modules/") {
+	if resolved.IsExternalLibraryImport || strings.Contains(string(resolved.ResolvedFileName), "/node_modules/") {
 		return specifier, false
 	}
 
@@ -103,12 +88,9 @@ func (r *hostRewriter) RewriteModuleSpecifier(context RewriteContext, specifier 
 	if !withExtension && outputExt != tspath.ExtensionJson {
 		outputExt = ""
 	}
-	target := strings.TrimSuffix(resolved.ResolvedFileName, resolved.Extension) + outputExt
+	target := strings.TrimSuffix(string(resolved.ResolvedFileName), resolved.Extension) + outputExt
 
-	relative := tspath.GetRelativePathFromFile(context.SourceFile.FileName(), target, tspath.ComparePathsOptions{
-		UseCaseSensitiveFileNames: r.useCaseSensitiveFileNames,
-		CurrentDirectory:          r.currentDirectory,
-	})
+	relative := tspath.GetRelativePathFromFile(string(context.SourceFile.FileName()), target, r.caseSensitivity)
 	relative = tspath.EnsurePathIsNonModuleName(relative)
 	if relative == specifier {
 		return specifier, false
@@ -202,31 +184,15 @@ func resolveSpecifier(resolver moduleResolver, sourceFile *ast.SourceFile, speci
 			})
 		}
 	}
-	if !resolved.IsResolved() {
-		if live, ok := resolver.(liveResolver); ok {
-			// Last resort: a specifier the file loader never walked at all,
-			// so no cache lookup can ever find it. Perform a fresh
-			// resolution instead, at real filesystem cost — bounded, since
-			// both cheaper tiers already missed.
-			defaultMode := core.ResolutionModeNone
-			if textMode, ok := resolver.(textModeResolver); ok {
-				defaultMode = textMode.GetDefaultResolutionModeForFile(sourceFile)
-			}
-			resolved = resolveByProbingModes(defaultMode, func(mode core.ResolutionMode) *module.ResolvedModule {
-				return live.ResolveModuleName(specifierText, sourceFile.FileName(), mode)
-			})
-		}
-	}
 	return resolved
 }
 
 // resolveByProbingModes tries resolve, in order, against defaultMode and
 // then the other resolution modes a usage could plausibly have been
-// recorded or resolved under, stopping at the first resolved result. Used
-// by both cache-lookup and live-resolution tiers: in each case, the exact
-// mode a specifier's usage corresponds to cannot be recovered from a
-// synthesised node with no usable parent chain, so likely modes are tried
-// in order instead.
+// recorded under, stopping at the first resolved result. The exact mode a
+// specifier's usage corresponds to cannot be recovered from a synthesised
+// node with no usable parent chain, so likely modes are tried in order
+// instead.
 func resolveByProbingModes(defaultMode core.ResolutionMode, resolve func(mode core.ResolutionMode) *module.ResolvedModule) *module.ResolvedModule {
 	modes := [...]core.ResolutionMode{defaultMode, core.ResolutionModeNone, core.ResolutionModeESM, core.ResolutionModeCommonJS}
 	seen := map[core.ResolutionMode]bool{}

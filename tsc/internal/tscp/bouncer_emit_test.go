@@ -19,6 +19,7 @@ import (
 	"github.com/microsoft/TypeScript/tsc/internal/tscp/bouncer"
 	"github.com/microsoft/TypeScript/tsc/internal/tscp/hooks"
 	"github.com/microsoft/TypeScript/tsc/internal/tsoptions"
+	"github.com/microsoft/TypeScript/tsc/internal/tspath"
 	"github.com/microsoft/TypeScript/tsc/internal/vfs/vfstest"
 	"gotest.tools/v3/assert"
 )
@@ -41,23 +42,17 @@ func emitBouncerProject(t *testing.T, files map[string]string, plugins []hooks.E
 		t.Skip("bundled files are not embedded")
 	}
 
-	fs := vfstest.FromMap(files, true /*useCaseSensitiveFileNames*/)
+	fs := vfstest.FromMap(files, tspath.CaseSensitive)
 	fs = bundled.WrapFS(fs)
 
-	var host compiler.CompilerHost = compiler.NewCompilerHost("/src", fs, bundled.LibPath(), nil, nil, nil)
+	var host compiler.CompilerHost = compiler.NewCompilerHost(fs, bundled.LibPath(), nil, nil, nil)
 	if plugins != nil {
 		host = &pluginCompilerHost{CompilerHost: host, plugins: plugins}
 	}
 
 	program := compiler.NewProgram(compiler.ProgramOptions{
-		Config: &tsoptions.ParsedCommandLine{
-			ParsedConfig: &tsoptions.ParsedOptions{
-				FileNames:       []string{"/src/index.ts"},
-				CompilerOptions: bouncerOptions(),
-			},
-			Raw: raw,
-		},
-		Host: host,
+		Config: withRaw(tsoptions.NewParsedCommandLine(bouncerOptions(), []tspath.RootedFilePath{"/src/index.ts"}, nil, "/src", fs.CaseSensitivity()), raw),
+		Host:   host,
 	})
 
 	ctx := context.Background()
@@ -67,9 +62,9 @@ func emitBouncerProject(t *testing.T, files map[string]string, plugins []hooks.E
 	var mu sync.Mutex
 	outputs := map[string]string{}
 	result := program.Emit(ctx, compiler.EmitOptions{
-		WriteFile: func(fileName string, text string, data *compiler.WriteFileData) error {
+		WriteFile: func(fileName tspath.RootedFilePath, text string, data *compiler.WriteFileData) error {
 			mu.Lock()
-			outputs[fileName] = text
+			outputs[string(fileName)] = text
 			mu.Unlock()
 			return nil
 		},

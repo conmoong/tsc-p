@@ -53,11 +53,11 @@ type Plugin struct {
 	reported            map[string]bool
 	notedEmitRulesInfo  bool
 	notedUnusedDeferral bool
-	fileDiagnostics     map[tspath.Path][]*ast.Diagnostic
+	fileDiagnostics     map[tspath.PathKey][]*ast.Diagnostic
 
 	totalFilesOnce sync.Once
 	totalFiles     int
-	seen           map[tspath.Path]bool
+	seen           map[tspath.PathKey]bool
 	graphComplete  bool
 }
 
@@ -75,7 +75,7 @@ func NewPlugin(options *Options) *Plugin {
 		options:  options,
 		acc:      newAccumulator(),
 		reported: make(map[string]bool),
-		seen:     make(map[tspath.Path]bool),
+		seen:     make(map[tspath.PathKey]bool),
 	}
 }
 
@@ -140,7 +140,7 @@ func (p *Plugin) DeclarationTransformer(emitContext *printer.EmitContext, host p
 // silently never fires for that build — the safe failure direction,
 // consistent with graph-validate remaining the only unconditionally
 // correct place to run this check.
-func (p *Plugin) TakeDiagnostics(path tspath.Path) []*ast.Diagnostic {
+func (p *Plugin) TakeDiagnostics(path tspath.PathKey) []*ast.Diagnostic {
 	p.mu.Lock()
 	fileDiagnostics := p.fileDiagnostics[path]
 	delete(p.fileDiagnostics, path)
@@ -198,7 +198,7 @@ func (p *Plugin) TakeDiagnostics(path tspath.Path) []*ast.Diagnostic {
 	return fileDiagnostics
 }
 
-func (p *Plugin) noteEmitRulesDeferral(path tspath.Path) {
+func (p *Plugin) noteEmitRulesDeferral(path tspath.PathKey) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.notedEmitRulesInfo {
@@ -209,7 +209,7 @@ func (p *Plugin) noteEmitRulesDeferral(path tspath.Path) {
 	diagnostic := p.diagnosticWithCategory(sourceFile, diagnostics.CategoryMessage,
 		"@conmoong/graph: \"emit\" is enabled, so the graph is written but \"rules\" are not evaluated here — run @conmoong/graph-validate against this tsconfig to apply them")
 	if p.fileDiagnostics == nil {
-		p.fileDiagnostics = make(map[tspath.Path][]*ast.Diagnostic)
+		p.fileDiagnostics = make(map[tspath.PathKey][]*ast.Diagnostic)
 	}
 	p.fileDiagnostics[path] = append(p.fileDiagnostics[path], diagnostic)
 }
@@ -220,7 +220,7 @@ func (p *Plugin) noteEmitRulesDeferral(path tspath.Path) {
 // mode), "unused" is NEVER evaluated by tsc-p directly, in any
 // configuration — only @conmoong/graph-validate ever runs it, since it
 // requires a known-complete graph.
-func (p *Plugin) noteUnusedRequiresGraphValidate(path tspath.Path) {
+func (p *Plugin) noteUnusedRequiresGraphValidate(path tspath.PathKey) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.notedUnusedDeferral {
@@ -231,7 +231,7 @@ func (p *Plugin) noteUnusedRequiresGraphValidate(path tspath.Path) {
 	diagnostic := p.diagnosticWithCategory(sourceFile, diagnostics.CategoryMessage,
 		"@conmoong/graph: \"unused\" is configured but is never evaluated by tsc-p itself — run @conmoong/graph-validate against this tsconfig to enforce it")
 	if p.fileDiagnostics == nil {
-		p.fileDiagnostics = make(map[tspath.Path][]*ast.Diagnostic)
+		p.fileDiagnostics = make(map[tspath.PathKey][]*ast.Diagnostic)
 	}
 	p.fileDiagnostics[path] = append(p.fileDiagnostics[path], diagnostic)
 }

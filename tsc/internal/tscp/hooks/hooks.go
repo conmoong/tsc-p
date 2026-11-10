@@ -47,7 +47,7 @@ type EmitPlugin interface {
 // result, which fails the compilation like any other emit diagnostic.
 // Implementations must be safe for concurrent use across files.
 type FileDiagnosticsProvider interface {
-	TakeDiagnostics(path tspath.Path) []*ast.Diagnostic
+	TakeDiagnostics(path tspath.PathKey) []*ast.Diagnostic
 }
 
 // Provider is optionally implemented by a compiler host to supply emit

@@ -163,7 +163,7 @@ func NewHostPlugin(options *Options) hooks.EmitPlugin {
 // the first file drained; they belong to no file. Path rewriting itself
 // never produces diagnostics: an unresolvable specifier is left as written
 // and the compiler reports it.
-func (p *plugin) TakeDiagnostics(path tspath.Path) []*ast.Diagnostic {
+func (p *plugin) TakeDiagnostics(path tspath.PathKey) []*ast.Diagnostic {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.reported || len(p.notices) == 0 {

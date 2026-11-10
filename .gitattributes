@@ -1,7 +1,10 @@
 *.js linguist-language=TypeScript
 **/*.json linguist-language=jsonc
-* -text
-*.go text eol=lf
+
+* text=auto eol=lf
+
+# Preserve line-ending-sensitive fixtures exactly.
+tsc/testdata/** -text
 
 # tsc-p: always keep the fork README when merging upstream
 # (one-time per clone: git config merge.ours.driver true)

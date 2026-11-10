@@ -19,6 +19,7 @@ import (
 	"github.com/microsoft/TypeScript/tsc/internal/tscp/hooks"
 	"github.com/microsoft/TypeScript/tsc/internal/tscp/pathrewrite"
 	"github.com/microsoft/TypeScript/tsc/internal/tsoptions"
+	"github.com/microsoft/TypeScript/tsc/internal/tspath"
 	"github.com/microsoft/TypeScript/tsc/internal/vfs/vfstest"
 	"gotest.tools/v3/assert"
 )
@@ -97,23 +98,17 @@ func emitAliasProjectWithRaw(t *testing.T, files map[string]string, options *cor
 		t.Skip("bundled files are not embedded")
 	}
 
-	fs := vfstest.FromMap(files, true /*useCaseSensitiveFileNames*/)
+	fs := vfstest.FromMap(files, tspath.CaseSensitive)
 	fs = bundled.WrapFS(fs)
 
-	var host compiler.CompilerHost = compiler.NewCompilerHost("/src", fs, bundled.LibPath(), nil, nil, nil)
+	var host compiler.CompilerHost = compiler.NewCompilerHost(fs, bundled.LibPath(), nil, nil, nil)
 	if plugins != nil {
 		host = &pluginCompilerHost{CompilerHost: host, plugins: plugins}
 	}
 
 	program := compiler.NewProgram(compiler.ProgramOptions{
-		Config: &tsoptions.ParsedCommandLine{
-			ParsedConfig: &tsoptions.ParsedOptions{
-				FileNames:       []string{"/src/index.ts"},
-				CompilerOptions: options,
-			},
-			Raw: raw,
-		},
-		Host: host,
+		Config: withRaw(tsoptions.NewParsedCommandLine(options, []tspath.RootedFilePath{"/src/index.ts"}, nil, "/src", fs.CaseSensitivity()), raw),
+		Host:   host,
 	})
 
 	ctx := context.Background()
@@ -123,9 +118,9 @@ func emitAliasProjectWithRaw(t *testing.T, files map[string]string, options *cor
 	var mu sync.Mutex
 	outputs := map[string]string{}
 	result := program.Emit(ctx, compiler.EmitOptions{
-		WriteFile: func(fileName string, text string, data *compiler.WriteFileData) error {
+		WriteFile: func(fileName tspath.RootedFilePath, text string, data *compiler.WriteFileData) error {
 			mu.Lock()
-			outputs[fileName] = text
+			outputs[string(fileName)] = text
 			mu.Unlock()
 			return nil
 		},
@@ -263,19 +258,14 @@ declare global {
 		Strict:           core.TSTrue,
 	}
 
-	fs := vfstest.FromMap(files, true /*useCaseSensitiveFileNames*/)
+	fs := vfstest.FromMap(files, tspath.CaseSensitive)
 	fs = bundled.WrapFS(fs)
-	var host compiler.CompilerHost = compiler.NewCompilerHost("/src", fs, bundled.LibPath(), nil, nil, nil)
+	var host compiler.CompilerHost = compiler.NewCompilerHost(fs, bundled.LibPath(), nil, nil, nil)
 	host = &pluginCompilerHost{CompilerHost: host, plugins: hostPlugins}
 
 	program := compiler.NewProgram(compiler.ProgramOptions{
-		Config: &tsoptions.ParsedCommandLine{
-			ParsedConfig: &tsoptions.ParsedOptions{
-				FileNames:       []string{"/src/index.tsx"},
-				CompilerOptions: options,
-			},
-		},
-		Host: host,
+		Config: tsoptions.NewParsedCommandLine(options, []tspath.RootedFilePath{"/src/index.tsx"}, nil, "/src", fs.CaseSensitivity()),
+		Host:   host,
 	})
 
 	ctx := context.Background()
@@ -285,9 +275,9 @@ declare global {
 	var mu sync.Mutex
 	outputs := map[string]string{}
 	result := program.Emit(ctx, compiler.EmitOptions{
-		WriteFile: func(fileName string, text string, data *compiler.WriteFileData) error {
+		WriteFile: func(fileName tspath.RootedFilePath, text string, data *compiler.WriteFileData) error {
 			mu.Lock()
-			outputs[fileName] = text
+			outputs[string(fileName)] = text
 			mu.Unlock()
 			return nil
 		},

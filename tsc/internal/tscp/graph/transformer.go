@@ -72,7 +72,7 @@ func (tx *Transformer) visit(node *ast.Node) *ast.Node {
 func (tx *Transformer) visitSourceFile(node *ast.Node) *ast.Node {
 	file := node.AsSourceFile()
 	tx.file = file
-	tx.relPath = tx.relativePath(file.FileName())
+	tx.relPath = tx.relativePath(string(file.FileName()))
 	tx.acc.addFile(tx.relPath, file)
 	return tx.Visitor().VisitEachChild(node)
 }
@@ -222,7 +222,7 @@ func (tx *Transformer) addEdge(specifierNode *ast.Node, specifierText string, na
 	}
 	resolved := pathrewrite.ResolveSpecifier(tx.host, tx.file, specifierNode, specifierText)
 	if resolved.IsResolved() {
-		if resolved.IsExternalLibraryImport || strings.Contains(resolved.ResolvedFileName, "/node_modules/") {
+		if resolved.IsExternalLibraryImport || strings.Contains(string(resolved.ResolvedFileName), "/node_modules/") {
 			edge.Kind = KindExternal
 			edge.ResolvedPackage = resolved.PackageId.Name
 			if edge.ResolvedPackage == "" {
@@ -234,7 +234,7 @@ func (tx *Transformer) addEdge(specifierNode *ast.Node, specifierText string, na
 			}
 		} else {
 			edge.Kind = KindInternal
-			edge.To = tx.relativePath(resolved.ResolvedFileName)
+			edge.To = tx.relativePath(string(resolved.ResolvedFileName))
 		}
 	} else {
 		// Unresolved: still recorded, as an external edge with no

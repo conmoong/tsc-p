@@ -6,11 +6,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
+	"testing/synctest"
 
 	"github.com/microsoft/TypeScript/tsc/internal/execute"
 	"github.com/microsoft/TypeScript/tsc/internal/execute/tsc"
 	"github.com/microsoft/TypeScript/tsc/internal/fswatch"
+	"github.com/microsoft/TypeScript/tsc/internal/tspath"
 	"gotest.tools/v3/assert"
 )
 
@@ -121,7 +122,7 @@ func TestWatcherConcurrentFileChangesAndDoCycle(t *testing.T) {
 			defer wg.Done()
 			for j := range 20 {
 				path := fmt.Sprintf("/home/src/workspaces/project/gen_%d_%d.ts", i, j)
-				_ = sys.fsFromFileMap().WriteFile(path, fmt.Sprintf("export const x%d_%d = %d;", i, j, j))
+				_ = sys.fsFromFileMap().WriteFile(tspath.RootedFilePathFromNormalized(path), fmt.Sprintf("export const x%d_%d = %d;", i, j, j))
 			}
 		}(i)
 	}
@@ -130,7 +131,7 @@ func TestWatcherConcurrentFileChangesAndDoCycle(t *testing.T) {
 	wg.Go(func() {
 		for j := range 20 {
 			_ = sys.fsFromFileMap().Remove(
-				fmt.Sprintf("/home/src/workspaces/project/gen_0_%d.ts", j),
+				tspath.RootedFilePathFromNormalized(fmt.Sprintf("/home/src/workspaces/project/gen_0_%d.ts", j)).AsPath(),
 			)
 		}
 	})
@@ -269,28 +270,20 @@ func TestWatcherAlternatingModifyAndDoCycle(t *testing.T) {
 
 func TestBuildWatchStopsWhenContextIsCancelled(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		sys := newTestSys(&tscInput{
+			files: FileMap{
+				"/home/src/workspaces/project/tsconfig.json": `{"compilerOptions":{"composite":true},"files":["index.ts"]}`,
+				"/home/src/workspaces/project/index.ts":      `export const x = 1;`,
+			},
+		}, false)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
 
-	sys := newTestSys(&tscInput{
-		files: FileMap{
-			"/home/src/workspaces/project/tsconfig.json": `{"compilerOptions":{"composite":true},"files":["index.ts"]}`,
-			"/home/src/workspaces/project/index.ts":      `export const x = 1;`,
-		},
-	}, false)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	resultCh := make(chan tsc.CommandLineResult, 1)
-	go func() {
-		resultCh <- execute.CommandLine(ctx, sys, []string{"--build", "--watch", "--watchInterval", "60000"}, sys)
-	}()
-
-	select {
-	case result := <-resultCh:
+		result := execute.CommandLine(ctx, sys, []string{"--build", "--watch"}, sys)
 		assert.Equal(t, result.Status, tsc.ExitStatusSuccess)
 		assert.Assert(t, result.Watcher != nil)
-	case <-time.After(2 * time.Second):
-		t.Fatal("build watch did not stop after context cancellation")
-	}
+	})
 }
 
 func TestWatcherStartsFromExistingBuildInfo(t *testing.T) {
@@ -379,7 +372,7 @@ func TestWatcherUpdateProgramFastPath(t *testing.T) {
 	// Helper to write a file, send the event, cycle, and return output
 	editAndCycle := func(path, content string) string {
 		sys.currentWrite.Reset()
-		_ = sys.fsFromFileMap().WriteFile(path, content)
+		_ = sys.fsFromFileMap().WriteFile(tspath.RootedFilePathFromNormalized(path), content)
 		sys.mockWatchBackend.SendEvents([]fswatch.Event{
 			{Kind: fswatch.EventUpdate, Path: path},
 		})

@@ -21,6 +21,7 @@ import (
 	"github.com/microsoft/TypeScript/tsc/internal/tscp/graph"
 	"github.com/microsoft/TypeScript/tsc/internal/tscp/hooks"
 	"github.com/microsoft/TypeScript/tsc/internal/tsoptions"
+	"github.com/microsoft/TypeScript/tsc/internal/tspath"
 	"github.com/microsoft/TypeScript/tsc/internal/vfs/vfstest"
 	"gotest.tools/v3/assert"
 )
@@ -51,30 +52,25 @@ func emitGraphFixture(t *testing.T, sources map[string]string, config map[string
 		t.Skip("bundled files are not embedded")
 	}
 
-	fileNames := make([]string, 0, len(sources))
+	fileNames := make([]tspath.RootedFilePath, 0, len(sources))
 	for name := range sources {
 		if strings.HasSuffix(name, ".ts") {
-			fileNames = append(fileNames, name)
+			fileNames = append(fileNames, tspath.RootedFilePath(name))
 		}
 	}
 
-	fs := vfstest.FromMap(sources, true /*useCaseSensitiveFileNames*/)
+	fs := vfstest.FromMap(sources, tspath.CaseSensitive)
 	fs = bundled.WrapFS(fs)
 
-	var host compiler.CompilerHost = compiler.NewCompilerHost("/src", fs, bundled.LibPath(), nil, nil, nil)
+	var host compiler.CompilerHost = compiler.NewCompilerHost(fs, bundled.LibPath(), nil, nil, nil)
 	host = &pluginCompilerHost{CompilerHost: host, plugins: []hooks.EmitPlugin{graphPlugin(t, config)}}
 
 	options := baseOptions()
 	options.Module = core.ModuleKindESNext
 
 	program := compiler.NewProgram(compiler.ProgramOptions{
-		Config: &tsoptions.ParsedCommandLine{
-			ParsedConfig: &tsoptions.ParsedOptions{
-				FileNames:       fileNames,
-				CompilerOptions: options,
-			},
-		},
-		Host: host,
+		Config: tsoptions.NewParsedCommandLine(options, fileNames, nil, "/src", fs.CaseSensitivity()),
+		Host:   host,
 	})
 
 	ctx := context.Background()
@@ -85,9 +81,9 @@ func emitGraphFixture(t *testing.T, sources map[string]string, config map[string
 	var mu sync.Mutex
 	outputs := map[string]string{}
 	result := program.Emit(ctx, compiler.EmitOptions{
-		WriteFile: func(fileName string, text string, data *compiler.WriteFileData) error {
+		WriteFile: func(fileName tspath.RootedFilePath, text string, data *compiler.WriteFileData) error {
 			mu.Lock()
-			outputs[fileName] = text
+			outputs[string(fileName)] = text
 			mu.Unlock()
 			return nil
 		},

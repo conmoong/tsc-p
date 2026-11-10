@@ -29,7 +29,7 @@ type Plugin struct {
 	options *Options
 
 	mu             sync.Mutex
-	diagnostics    map[tspath.Path][]*ast.Diagnostic
+	diagnostics    map[tspath.PathKey][]*ast.Diagnostic
 	configReported bool
 }
 
@@ -64,14 +64,14 @@ func (p *Plugin) addDiagnostic(file *ast.SourceFile, node *ast.Node, message str
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.diagnostics == nil {
-		p.diagnostics = make(map[tspath.Path][]*ast.Diagnostic)
+		p.diagnostics = make(map[tspath.PathKey][]*ast.Diagnostic)
 	}
-	p.diagnostics[file.Path()] = append(p.diagnostics[file.Path()], diagnostic)
+	p.diagnostics[file.PathKey()] = append(p.diagnostics[file.PathKey()], diagnostic)
 }
 
 // TakeDiagnostics drains the diagnostics recorded for one file. The first
 // drain also reports configuration errors (which belong to no file).
-func (p *Plugin) TakeDiagnostics(path tspath.Path) []*ast.Diagnostic {
+func (p *Plugin) TakeDiagnostics(path tspath.PathKey) []*ast.Diagnostic {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var result []*ast.Diagnostic

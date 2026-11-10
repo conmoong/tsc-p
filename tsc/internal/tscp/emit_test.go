@@ -21,6 +21,7 @@ import (
 	"github.com/microsoft/TypeScript/tsc/internal/transformers"
 	"github.com/microsoft/TypeScript/tsc/internal/tscp/hooks"
 	"github.com/microsoft/TypeScript/tsc/internal/tsoptions"
+	"github.com/microsoft/TypeScript/tsc/internal/tspath"
 	"github.com/microsoft/TypeScript/tsc/internal/vfs/vfstest"
 	"gotest.tools/v3/assert"
 )
@@ -98,29 +99,24 @@ func emitFixture(t *testing.T, files map[string]string, options *core.CompilerOp
 		t.Skip("bundled files are not embedded")
 	}
 
-	fs := vfstest.FromMap(files, true /*useCaseSensitiveFileNames*/)
+	fs := vfstest.FromMap(files, tspath.CaseSensitive)
 	fs = bundled.WrapFS(fs)
 
-	var host compiler.CompilerHost = compiler.NewCompilerHost("/src", fs, bundled.LibPath(), nil, nil, nil)
+	var host compiler.CompilerHost = compiler.NewCompilerHost(fs, bundled.LibPath(), nil, nil, nil)
 	if len(plugins) > 0 {
 		host = &pluginCompilerHost{CompilerHost: host, plugins: plugins}
 	}
 
-	fileNames := make([]string, 0, len(files))
+	fileNames := make([]tspath.RootedFilePath, 0, len(files))
 	for name := range files {
 		if strings.HasSuffix(name, ".ts") {
-			fileNames = append(fileNames, name)
+			fileNames = append(fileNames, tspath.RootedFilePath(name))
 		}
 	}
 
 	program := compiler.NewProgram(compiler.ProgramOptions{
-		Config: &tsoptions.ParsedCommandLine{
-			ParsedConfig: &tsoptions.ParsedOptions{
-				FileNames:       fileNames,
-				CompilerOptions: options,
-			},
-		},
-		Host: host,
+		Config: tsoptions.NewParsedCommandLine(options, fileNames, nil, "/src", fs.CaseSensitivity()),
+		Host:   host,
 	})
 
 	ctx := context.Background()
@@ -130,9 +126,9 @@ func emitFixture(t *testing.T, files map[string]string, options *core.CompilerOp
 	var mu sync.Mutex
 	outputs := map[string]string{}
 	result := program.Emit(ctx, compiler.EmitOptions{
-		WriteFile: func(fileName string, text string, data *compiler.WriteFileData) error {
+		WriteFile: func(fileName tspath.RootedFilePath, text string, data *compiler.WriteFileData) error {
 			mu.Lock()
-			outputs[fileName] = text
+			outputs[string(fileName)] = text
 			mu.Unlock()
 			return nil
 		},
@@ -140,6 +136,13 @@ func emitFixture(t *testing.T, files map[string]string, options *core.CompilerOp
 	assert.Assert(t, !result.EmitSkipped, "emit was skipped")
 	assert.Assert(t, len(result.Diagnostics) == 0, "emit diagnostics: %v", result.Diagnostics)
 	return outputs
+}
+
+// withRaw attaches a raw parsed-tsconfig value to a command line, as the
+// production activation path reads plugin configuration from it.
+func withRaw(commandLine *tsoptions.ParsedCommandLine, raw any) *tsoptions.ParsedCommandLine {
+	commandLine.Raw = raw
+	return commandLine
 }
 
 func baseOptions() *core.CompilerOptions {
