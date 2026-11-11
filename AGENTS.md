@@ -256,23 +256,17 @@ plugin touching JSDoc, exports, or declaration emit will hit them again.
   the real mitigation: a manual `export type { Name };` anywhere in the
   file makes the transformer treat the name as exported from the start,
   independently of any plugin).
-- **Not every module specifier the checker resolves is in
-  `Program.resolvedModules`.** That cache is populated by the file loader
-  walking real `import`/`export`/`require` statements in parsed source;
-  specifiers the *checker* resolves for itself via its own
-  `resolveExternalModule` calls — the automatic JSX runtime import
-  (`jsxImportSource`) is the concrete case — never get an entry, because
-  no explicit import statement exists for the file loader to walk in the
-  first place. Both `GetResolvedModuleFromModuleSpecifier` (needs a usable
-  parent chain) and the `GetResolvedModule` cache-by-text fallback
-  (`pathrewrite/rewriter.go`'s `textModeResolver` tier) therefore always
-  miss for it. The fix is a third tier calling `Program.ResolveModuleName`
-  (already exposed on `emitHost`, upstream, unrelated to any tsc-p hook)
-  for a **fresh** resolution instead of a cache lookup — real filesystem
-  cost, so gate it behind the cheaper tiers failing first, as
-  `pathrewrite/rewriter.go`'s `liveResolver` tier does. Any future plugin
-  rewriting specifiers on synthesised nodes will hit the same gap for any
-  other checker-only-resolved specifier.
+- **A resolution-cache entry can be present but unresolved, and that is an
+  answer.** `Program.GetResolvedModule` returns nil for a specifier the file
+  loader never looked up, and a non-nil entry with an empty
+  `ResolvedFileName` for one it looked up and failed to resolve (the case
+  the checker reports as TS2307). Treat the second as authoritative: probing
+  other resolution modes after it finds files the compiler rejected —
+  under `nodenext`, an extensionless alias in a dynamic `import()` fails in
+  ESM mode but a CommonJS-mode retry succeeds. `pathrewrite/rewriter.go`
+  falls back to its by-text, probe-the-modes tier only for nil, which is
+  what synthesised nodes need. The automatic JSX runtime import is in the
+  cache like any other specifier: the file loader walks it itself.
 - **Emit plugins can fail the build.** `hooks.FileDiagnosticsProvider` is
   the seam: a plugin records diagnostics per file (thread-safe, keyed by
   `tspath.Path`) during its transform, and the emitter drains them into

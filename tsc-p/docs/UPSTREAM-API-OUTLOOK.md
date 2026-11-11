@@ -6,8 +6,8 @@ snapshot of an actively moving target — it separates **what is verifiable in
 the tree today** from **what is planned** from **what is inference**. Re-check
 before relying on any of it.
 
-*Last reviewed: 2026-10-03, against `upstream/main` @ `7e5d1c1c1d` — the
-7.1 beta-prep state, three days before the scheduled beta.*
+*Last reviewed: 2026-11-12, against `upstream/main` @ `753fc92a62` and the
+7.1 beta (`v7.1-beta`, `release-7.1` @ `3e9236361f`, announced 2026-10-20).*
 
 ## The thesis
 
@@ -35,42 +35,47 @@ Microsoft, so the ground is stable and not growing.
 
 ## Where 7.1 stands
 
-The release is taking the shape the thesis predicts.
+The beta shipped, and it is the release the thesis predicts.
 
-**Schedule.** The [iteration plan](https://github.com/microsoft/TypeScript/issues/63703)
-now targets Beta 2026-10-06, RC 2026-11-10 and Stable 2026-11-24. The beta
-milestone stood at 43% complete with 31 items open on beta-prep day, so a
-share of it will move to later milestones.
+**Schedule.** [7.1 Beta](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta/)
+was announced 2026-10-20, two weeks after its planned date, with an RC "in
+about a month" and stable "shortly thereafter" — so stable is a December
+event, not November.
 
-**What the API cycle delivered is all consumption.** Checker methods requested
-by name for typescript-eslint; AST helpers added specifically for api-extractor
-([#64439](https://github.com/microsoft/TypeScript/pull/64439)); a Build
-Orchestrator replacing `SolutionBuilder`
-([#64158](https://github.com/microsoft/TypeScript/pull/64158)); module
-resolution overrides for Volar-style tools
-([#64299](https://github.com/microsoft/TypeScript/pull/64299), checking only);
-and LSP middleware that lets VS Code extensions filter and rewrite language
-feature responses ([#64583](https://github.com/microsoft/TypeScript/pull/64583),
-which closes [#63800](https://github.com/microsoft/TypeScript/issues/63800)).
+**The API is the headline, and it is a consumption API.** The announcement
+presents entry points — `typescript/sync`, `/async`, `/fs`, `/ast`, `/ast/is`,
+`/ast/factory` — for building programs, reading diagnostics and types, and
+requesting emit (`program.emit()`, `program.emitToString()`), plus content
+mappers as the one sanctioned plugin point, gated by `--runExternalCode`. The
+cycle's API work was all of that kind: checker methods for typescript-eslint,
+AST helpers for api-extractor, module resolution overrides for Volar-style
+tools, LSP middleware for VS Code extensions.
 
-**Nothing moved on emit extensibility.** Section 3C of the roadmap reads word
-for word as it did in August, with nothing marked in progress; the emit read
-still returns text; `PrintNodeParams` has gained no metadata. The one open
-emit request on the beta milestone
-([#63843](https://github.com/microsoft/TypeScript/issues/63843)) asks to
-*capture* `.d.ts` output as text through a `writeFile` callback.
+**The `unstable/` prefix is gone.** The [API status issue](https://github.com/microsoft/TypeScript/issues/64709)
+says the exposed APIs are believed "stable and forward-compatible", with
+breaking changes before 7.1 stable only "if absolutely needed". The
+client/server protocol is declared an implementation detail that may change
+in minor releases; the content mapper protocol will only change compatibly
+within 7.x. `typescript/ast/visitor` and `/ast/clone` ship too, though the
+announcement does not list them.
+
+**Custom transformers are not in 7.1, and are no longer tracked.** The
+announcement does not mention transformers, plugins or the printer. The API
+roadmap was closed as completed with its transformer item (3C) untouched, and
+the status issue that replaced it does not mention transformers at all. The
+first consumer 3C named has shipped without them: ts-loader's v10 beta
+[states](https://johnnyreilly.com/typescript-7-1-ts-loader-beta) that "the
+native API doesn't expose equivalent extension points for custom
+transformers", and its `getCustomTransformers` option "does nothing". The emit
+read still returns text and `PrintNodeParams` carries no emit metadata.
+
+**Build, watch and incremental APIs are deferred.** They "will not land as
+stable in 7.1". `createBuildOrchestrator` exists at runtime but is `@internal`
+and stripped from the published declarations.
 
 **Plugins are acknowledged only to be reported.** `compilerOptions.plugins` is
-now parsed into `CompilerOptions.Plugins`, keeping each entry's `name` and
-nothing else, and the parser says why: *"Native TypeScript does not load
-plugins; retain them only so tools can report the incompatibility"*
-([#64397](https://github.com/microsoft/TypeScript/pull/64397)). That is the
-plainest statement of the position yet.
-
-**The API is still `unstable/`, and behaves like it.** Every export path
-carries the prefix two weeks before release, and signatures still break:
-`createSourceFile` now returns a `RetainedSourceFile` lease rather than the
-file itself. Anything built on the surface today is signing up for churn.
+parsed into `CompilerOptions.Plugins`, names only, "so tools can report that
+native TypeScript does not support them".
 
 ## What exists today (verified)
 
@@ -107,7 +112,9 @@ change what the compiler analyses but not what it emits.
 Two layers matter for build tools:
 
 - **The Build Orchestrator** — `createBuildOrchestrator(tsconfigPaths, options)`
-  with `build`, `buildReferences` and `clean` — is `tsc -b` behind the API. It
+  with `build`, `buildReferences` and `clean` — is `tsc -b` behind the API. In
+  7.1 it is `@internal`: present at runtime, absent from the published
+  declarations, and explicitly not stable. It
   builds from **tsconfig paths**, writes output through the filesystem layer
   rather than returning it over IPC, has watch disabled, and lets a caller
   override only eight options (`incremental`, `declaration`, `declarationMap`,
@@ -167,8 +174,8 @@ upstream adding anything: `getDeclarationEmit` → `createSourceFile` on the
 returned text → visit and rebuild with the factory → `printFile`. What is
 missing is not the toolkit but the *direct* emit-AST read.
 
-**Measured, not assumed** — and re-measured on the beta-prep tree with the
-same results. Round-tripping a JSDoc-heavy `.d.ts` through
+**Measured, not assumed** — and re-measured after the beta with the same
+results. Round-tripping a JSDoc-heavy `.d.ts` through
 `createSourceFile` → `printFile`:
 
 - **Comments survive re-parse intact** — `@param`, `@returns`, `@throws`,
@@ -187,8 +194,8 @@ same results. Round-tripping a JSDoc-heavy `.d.ts` through
   the file triggers it, for `.ts` and `.d.ts` alike and for line comments as
   well as JSDoc. Minimal repro: `createSourceFile("a.d.ts", "/** Doc. */\nexport
   declare const a: number;\n").sourceFile`, `updateSourceFile` with its own
-  statements, `printFile` → the doc comment is emitted twice. Still present at
-  beta prep, and not yet reported upstream.
+  statements, `printFile` → the doc comment is emitted twice. Still present
+  three weeks after the beta, and not yet reported upstream.
 
 That last one is a bug and will be fixed; it is not an architectural limit and
 should not be leaned on. The durable difference is narrower: **tsc-p transforms
@@ -243,8 +250,9 @@ describes custom transformers as:
 >
 > *Needed by: Angular, Google, ts-loader — Cost: 2 dev-weeks (less for MVP)*
 
-That text, the estimate, and its status — nothing marked in progress — are
-unchanged on beta-prep day.
+That text never changed, and the roadmap carrying it was closed as completed
+on 2026-10-09 with the item undone. Its successor, the API status issue, does
+not mention transformers.
 
 The round trip decomposes into three parts, only one of which is missing:
 
@@ -401,7 +409,7 @@ The binary accepts `--api` and `--lsp` like any upstream build, so
 `new API({ tsserverPath: ".../tsc-p" })` works and `tsc-p --lsp` serves an
 editor. Whether tsc-p's plugins apply depends entirely on the route.
 
-Measured on the beta-prep tree — same binary, same tsconfig, a
+Measured after the beta — same binary, same tsconfig, a
 `@bouncer remove`d export:
 
 | Route | Plugin applied? |
@@ -416,7 +424,7 @@ tsc-p's plugins read their configuration — names *and* options such as
 from a tsconfig **path** carries it; `createProgram` receives only a structured
 `CompilerOptions`, whose `Plugins` field keeps names and nothing else.
 
-**The orchestrator route is a real integration channel.** With a `writeFile`
+**The orchestrator route works, on an API upstream has not made public.** With a `writeFile`
 callback on the filesystem layer, a build through tsc-p hands back the
 transformed `.js` and `.d.ts` in memory and writes nothing to disk:
 
@@ -428,11 +436,13 @@ const api = new API({ tsserverPath: tscpBinary, cwd, fs: {
 api.createBuildOrchestrator([tsconfigPath], { cwd }).build();
 ```
 
-That is the declaration step a bundler plugin needs, through upstream's own
-API: no subprocess, no scratch directory, no reimplementation. Whether a given
-tool benefits depends on which API it adopts — a declaration plugin ported to
-`createProgram`/`emitToString` gets upstream's emit; one ported to the
-orchestrator gets tsc-p's.
+That is the declaration step a bundler plugin needs — no subprocess, no
+scratch directory, no reimplementation. But in 7.1 the orchestrator is
+`@internal` and its stabilisation is deferred, so nothing third-party will be
+built on it yet: the tools porting to 7.1 today use `createProgram` and
+`emitToString` (ts-loader v10 does), which gets upstream's emit. Treat this
+channel as proven but closed until the build API is published; until then the
+CLI remains the only supported way to run tsc-p's plugins.
 
 **The `createProgram` route is a decision, not a blocker.** `parsed.options`
 now carries `plugins` (names) and `configFilePath`, so tsc-p could activate
@@ -518,9 +528,10 @@ behind it at runtime. Bouncer is only correct where one tool owns both outputs.
 
 | Signal | Why it matters |
 |---|---|
-| `EmitOutputFile` gaining a node handle instead of `Text string` | **The single earliest indicator.** The round trip is blocked on this one change, and it is kind-agnostic — a one-line diff in `tsc/internal/api/proto.go`. Still `Text` at beta prep |
-| Whether 7.1 ships its API without the `unstable/` prefix | "Stabilize API" is a 7.1 work item, yet every path is still `unstable/` days before beta. If it ships prefixed, the transformer toolkit stays an experiment for another cycle |
-| Which API bundler declaration plugins adopt | The Build Orchestrator carries tsc-p's plugins; `createProgram`/`emitToString` does not. That choice, made by others, decides whether tsc-p reaches bundler users |
+| `EmitOutputFile` gaining a node handle instead of `Text string` | **The single earliest indicator.** The round trip is blocked on this one change, and it is kind-agnostic — a one-line diff in `tsc/internal/api/proto.go`. Still `Text` in the 7.1 beta and on `main` three weeks later |
+| A wrapper building JS-authored transformers on `typescript/ast/*` | The prefix is gone, so the factory, visitor and printer are now a supported surface. Upstream will not assemble them into a transformer host; someone else can — ttsc most plausibly. The comment-duplication bug is the one thing in the way |
+| The build orchestrator losing `@internal` | The only API route that runs tsc-p's plugins. Published, it becomes a real channel to bundler users; until then it is a curiosity |
+| Any reappearance of custom transformers on an upstream plan | 3C left the tracked list when the roadmap closed. A new issue or a 7.2 plan naming it would be the first sign of it returning |
 | Tools reporting `compilerOptions.plugins` as unsupported | The stated purpose of parsing it. A tool that warns generically would flag every tsc-p config — worth knowing before users ask why |
 | `printNode` gaining emit-node metadata fields | Upstream solving the fidelity problem, which is the fallback technical argument |
 | Any `declarationMap` story for client-transformed ASTs | The remaining design blocker |
@@ -531,7 +542,7 @@ behind it at runtime. Bouncer is only correct where one tool owns both outputs.
 | A fix for the `updateSourceFile` comment duplication | Until it lands, no client-side declaration transform produces clean output |
 
 Related: [#63703](https://github.com/microsoft/TypeScript/issues/63703) (7.1
-iteration plan — Beta 2026-10-06, RC 2026-11-10, Stable 2026-11-24, with
+iteration plan — as planned: Beta 2026-10-06, RC 2026-11-10, Stable 2026-11-24; the beta actually shipped 2026-10-20 — with
 "Stabilize API" a work item),
 [#64397](https://github.com/microsoft/TypeScript/pull/64397) (plugins parsed,
 names only, "so tools can report the incompatibility"),
