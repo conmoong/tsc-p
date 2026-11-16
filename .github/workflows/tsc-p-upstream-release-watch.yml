@@ -42,9 +42,15 @@ jobs:
             | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
             | sort -V | tail -1)
           pinned=$(node -p 'require("./tsc-p/manifest.json").typescriptVersion')
-          echo "latest upstream stable: $latest; pinned: $pinned"
+          # dev pins the version it is heading for (e.g. 7.1.0 during the 7.1
+          # prerelease), so the tag for that same version is news too, until
+          # the manifest records it in upstream.tag.
+          pinned_tag=$(node -p 'require("./tsc-p/manifest.json").upstream.tag ?? ""')
+          echo "latest upstream stable: $latest; pinned: $pinned; pinned tag: ${pinned_tag:-<none>}"
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
-          if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$pinned" "$latest" | sort -V | tail -1)" != "$pinned" ]; then
+          if [ -z "$latest" ] || [ "v$latest" = "$pinned_tag" ]; then
+            echo "newer=false" >> "$GITHUB_OUTPUT"
+          elif [ "$(printf '%s\n%s\n' "$pinned" "$latest" | sort -V | tail -1)" = "$latest" ]; then
             echo "newer=true" >> "$GITHUB_OUTPUT"
           else
             echo "newer=false" >> "$GITHUB_OUTPUT"
@@ -57,15 +63,17 @@ jobs:
         run: |
           title="Upstream TypeScript ${{ steps.compare.outputs.latest }} released"
           gh label create upstream-release --color 1D76DB --description "A new upstream TypeScript release to pin" --force >/dev/null 2>&1 || true
-          existing=$(gh issue list --label upstream-release --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null || true)
+          # --state all: one issue per upstream release, ever. dev keeps upstream.tag
+          # null (the release lane stamps it), so a closed issue must stay closed.
+          existing=$(gh issue list --label upstream-release --state all --search "\"$title\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null || true)
           if [ -n "$existing" ]; then
-            echo "issue #$existing already tracks this release"
+            echo "issue #$existing already covers this release"
             exit 0
           fi
           gh issue create --title "$title" --label upstream-release --body "Upstream has tagged v${{ steps.compare.outputs.latest }} on microsoft/TypeScript, newer than the pinned version in tsc-p/manifest.json.
 
           Follow the sync procedure in tsc-p/docs/UPSTREAM-SYNC.md:
-          1. Merge the new stable tag into a sync branch from dev.
+          1. Port dev onto the release branch carrying the tag (npm run tscp:port -- --onto upstream/release-X.Y); upstream's stable tags are not ancestors of main, so they cannot be merged.
           2. Review upstream packaging changes (packages/typescript, Herebyfile.mjs, tsc/go.mod).
           3. Run all test suites and the byte-parity check.
           4. Update tsc-p/manifest.json: typescriptVersion, upstream.tag (now resolvable — set it to this tag, no longer null), upstream.commit, goVersion, and version. Per the versioning policy in manifest.json's own \$comment, a real upstream.tag means .version may now be a stable X.Y.Z (drop any prerelease suffix if the current version carries one).

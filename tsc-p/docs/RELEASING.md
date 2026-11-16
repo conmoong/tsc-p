@@ -24,16 +24,16 @@ edge version as though it were the tagged release):
 
 ```sh
 npm run tscp:check:policy                       # any time, locally
-npm run tscp:check:policy -- --tag v0.2.0 --check-npm   # what CI runs
+npm run tscp:check:policy -- --tag v0.3.0 --check-npm   # what CI runs
 ```
 
 The release workflow runs this in its `validate` job, before the build matrix,
 so a forgotten version bump or an already-published version fails in seconds
 rather than after a full cross-compile.
 
-**Prerelease naming.** Use a date stamp: `0.2.0-edge.20260824`. npm never
+**Prerelease naming.** Use a date stamp: `0.3.0-edge.20261116`. npm never
 allows republishing a version, so every edge build needs a fresh one, and the
-date sorts correctly ahead of the eventual `0.2.0`. This is a convention you
+date sorts correctly ahead of the eventual `0.3.0`. This is a convention you
 apply by hand when editing the manifest — nothing generates it. Avoid
 sha-based suffixes: semver forbids leading zeros in numeric identifiers, and
 an all-digit hex sha starting with `0` is invalid.

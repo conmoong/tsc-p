@@ -37,7 +37,7 @@ concurrency:
 # the canary and the port both add microsoft/TypeScript as `upstream`, which
 # silently aimed every gh call at upstream's repo. Pin it explicitly.
 env:
-  UPSTREAM_LANE: ts7-release
+  UPSTREAM_LANE: release-7.1
   GH_REPO: ${{ github.repository }}
 
 jobs:

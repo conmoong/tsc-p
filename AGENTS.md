@@ -95,7 +95,7 @@ relative to it).
 **This fork is minimal by construction, not minimal by cleanup.** Any
 upstream file you have no reason to touch — `packages/` (including
 `packages/vscode-typescript` and `packages/vscode-typescript-nightly`),
-`tools/`, `Herebyfile.mjs` (beyond the one pinned block noted below), the
+`tools/`, `Herebyfile.mjs` (beyond the one pinned line noted below), the
 fourslash harness under `tsc/testdata/`, `.github/workflows/ci.yml`,
 `codeql.yml` — leave completely alone. Never edit it, never delete it, even
 if it looks unused or in your way. Touching a file you don't need turns a
@@ -117,8 +117,8 @@ docs are `merge=ours`, replaced wholesale, and never conflict.
 | `tsc/internal/tsoptions/tsconfigparsing.go` | Inherits `compilerOptions.plugins` — names *and* options — across `extends`, in the raw config tsc-p's plugins read. Upstream's typed merge carries at most plugin names: `CompilerOptions.Plugins` keeps nothing else of an entry, and is retained only so tools can report that native TypeScript ignores plugins. **Permanent:** reported upstream ([#63975](https://github.com/microsoft/TypeScript/issues/63975)) and declined — "We don't support plugins. We just ignore that entirely, let alone do any extending." tsc-p reads that array to activate its plugins, so it needs the fix regardless. |
 | `tsc/internal/tsoptions/tsconfigparsing_test.go` | Tests for the above |
 | `package.json` | Adds `tscp:*` scripts (build/package/test/publish, under `tsc-p/scripts/`); every existing script is untouched |
-| `.gitattributes` | `merge=ours` rules so the files tsc-p replaces wholesale (`README.md`, the identity docs below) and the `Herebyfile.mjs` release pin always keep this fork's version across an upstream merge instead of conflicting |
-| `Herebyfile.mjs` | Pins the native-preview release profile to tsc-p's tracked stable version instead of upstream's own prerelease/nightly profile |
+| `.gitattributes` | `merge=ours` rules so the files tsc-p replaces wholesale (`README.md`, the identity docs below) always keep this fork's version across an upstream merge instead of conflicting. Only wholesale-replaced files get this rule: on a file tsc-p merely patches, `merge=ours` keeps the *whole* file and silently freezes every upstream change to it |
+| `Herebyfile.mjs` | One line: pins `typeScriptReleaseVersion` to the release tsc-p tracks (matching `version.go`), instead of upstream main's unset value. Merged normally; upstream's `main` never edits that line |
 
 **Project-identity docs** — replaced wholesale, all `merge=ours`, so upstream's
 edits to them never reach us and never conflict:
@@ -346,24 +346,24 @@ believing anything works.
 
 ### Porting the patch to upstream's release lane
 
-`npm run tscp:port -- --onto upstream/ts7-release` regenerates
+`npm run tscp:port -- --onto upstream/release-7.1` regenerates
 `release-candidate` from scratch: upstream's release line plus the tsc-p
 patch. The release lane is **derived, never maintained** — that is what stops
 the two lanes from each needing their own upkeep.
 
 `portPatch.mjs` enforces the minimal-fork rule mechanically: the modified
 upstream files are checked against an explicit allowlist, and the port fails
-if it ever changes. Touching an eleventh upstream file is therefore a
+if it ever changes. Touching another upstream file is therefore a
 deliberate act with a CI failure attached, not something that can drift in.
 Keep that list and the table above in sync.
 
 Two escape hatches exist for genuine divergence between upstream's lanes,
-both documented in `tsc-p/patches/ts7-release/README.md`:
+both documented in `tsc-p/patches/release-7.1/README.md`:
 
 - **Exclusions** (`DEV_LANE_ONLY_FILES`, `LANE_EXCLUDES`) — patches upstream
   owns on that lane. The `version.go` and `Herebyfile.mjs` pins only make
-  sense against a development line; a release lane already reports a stable
-  version.
+  sense against a development line; a release lane already reports its own
+  version (`7.1.0-beta` on `release-7.1` today).
 - **Overlays** (`tsc-p/patches/<lane>/*.patch`) — for a change whose
   `main`-lane diff cannot apply because the surrounding upstream code
   differs. Note that *added* files can hit this too: they cannot conflict
@@ -371,6 +371,15 @@ both documented in `tsc-p/patches/ts7-release/README.md`:
 
 Prefer fixing things so no overlay is needed; every overlay is the same
 change expressed twice, and both copies have to be kept honest.
+
+The release lane follows exactly one upstream release branch, set by
+`UPSTREAM_LANE` in `.github/workflows/tsc-p-release-candidate.yml`; today that
+is `release-7.1`. Upstream names one branch per minor (`release-7.0`,
+`release-7.1`, ...), and its typed-path API differs between them, so `dev`'s
+plugin code compiles only against the newest. 7.0 is frozen: the last
+7.0-compatible tree is `dev` at `887f3a9abf4`, and nothing is ported to
+`release-7.0`. Moving to the next minor means changing `UPSTREAM_LANE`, the
+`LANE_EXCLUDES` key, and the overlay directory together.
 
 ## Sibling packages (separate repositories)
 

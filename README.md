@@ -497,9 +497,9 @@ package whenever one exists.
 
 | | |
 |---|---|
-| TypeScript version | 7.0.2 |
+| TypeScript version | 7.1.0 (the reported version; upstream's 7.1 is at beta) |
 | Upstream tag | none yet — tracking a commit on `microsoft/TypeScript`'s `main` (see [RELEASING.md](tsc-p/docs/RELEASING.md)'s versioning policy) |
-| Upstream commit | `6d44e0584a857f3a03794241197fd9c7ff457499` |
+| Upstream commit | `6bdcb54d23f41bc7098c1f3488ac599c75b852ca` |
 | Go toolchain | 1.27 (from `tsc/go.mod`) |
 
 ## Building from source
@@ -530,17 +530,28 @@ The fork is minimal by construction. The only upstream files modified are:
   the compiler host, applies the tsconfig-configured tsc-p defaults, and
   exposes a resolution-cache lookup for plugins
 - `tsc/internal/core/version.go` — pins the reported compiler version to
-  the stable release tsc-p tracks
+  the release tsc-p tracks
+- `tsc/internal/execute/tsc/emit.go` — the exit status counts only
+  error-category diagnostics, so a plugin warning reports without failing
+  the build (upstream has no warning-category messages, so its behaviour
+  is unchanged)
+- `tsc/internal/tsoptions/tsconfigparsing.go` (and its test file) —
+  inherits `compilerOptions.plugins` entries, options included, across
+  `extends`; upstream keeps only plugin names
+  ([#63975](https://github.com/microsoft/TypeScript/issues/63975), declined)
 - `package.json` — adds `tscp:*` scripts (build/package/test/publish);
   every existing script is untouched
-- `.gitattributes` — merge rules that keep this README and the
-  `Herebyfile.mjs` release-profile pin (below) in place across upstream
-  merges
-- `Herebyfile.mjs` — pins the native-preview release profile to tsc-p's
-  tracked stable version instead of upstream's own prerelease/nightly
-  profile
-- `README.md` — this file replaces the upstream readme (see the upstream
-  repository for the original)
+- `Herebyfile.mjs` — one line: pins `typeScriptReleaseVersion` to the
+  release tsc-p tracks, so upstream's own build tasks report the same
+  version as the binary
+- `.gitattributes` — `merge=ours` rules that keep this README and the
+  project-identity docs in place across upstream merges
+- `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `SUPPORT.md`,
+  `CODE_OF_CONDUCT.md` — replaced wholesale: upstream's versions route
+  contributions, vulnerability reports and support to Microsoft, which
+  does not maintain this fork
+
+`LICENSE.txt` and `NOTICE.txt` are never modified.
 
 Each modified Go file carries a prominent `tsc-p modification` comment at
 the change site, as required by the Apache License 2.0. Everything else
@@ -550,20 +561,25 @@ architecture and the rules for adding new plugins.
 
 ## Upstream synchronisation
 
-Maintainers update the fork by merging the next stable upstream release
-tag, not by rebasing:
+Upstream has two lanes, and so does tsc-p. `dev` follows upstream's
+`main` by merging it, never by rebasing:
 
 ```sh
 git config merge.ours.driver true   # one-time per clone
-git fetch upstream --tags
-git merge v7.x.y   # or a specific commit on upstream/main if 7.x has no tag yet
+git fetch upstream main
+git merge upstream/main
 ```
 
-The `.gitattributes` merge rules keep this readme and the release-profile
-pin in place automatically during such merges. A nightly canary workflow
-additionally merges the patch onto upstream main, tests it, and maintains
-the disposable `nightly` branch; a weekly workflow opens an issue when a
-new upstream stable release appears. Full procedures:
+The `.gitattributes` merge rules keep this readme and the identity docs in
+place automatically during such merges. A nightly canary performs that
+merge in CI, tests it, and opens a fast-forward pull request into `dev`.
+
+Upstream's stable tags live on release branches (currently `release-7.1`)
+that are not ancestors of `main`, so they cannot be merged. A release
+candidate is instead regenerated from scratch by porting the patch onto
+the release branch (`npm run tscp:port -- --onto upstream/release-7.1`),
+which a daily workflow does automatically; a weekly workflow opens an
+issue when a new upstream stable release appears. Full procedures:
 
 - [tsc-p/docs/UPSTREAM-SYNC.md](tsc-p/docs/UPSTREAM-SYNC.md) — branch
   model, sync steps, automation

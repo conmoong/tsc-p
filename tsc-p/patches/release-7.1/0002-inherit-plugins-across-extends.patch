@@ -1,24 +1,32 @@
 diff --git a/tsc/internal/tsoptions/tsconfigparsing.go b/tsc/internal/tsoptions/tsconfigparsing.go
-index cee44d8a1e..0a4b2c2e83 100644
+index 16b231c42e1..a6524fe0700 100644
 --- a/tsc/internal/tsoptions/tsconfigparsing.go
 +++ b/tsc/internal/tsoptions/tsconfigparsing.go
-@@ -27,6 +27,7 @@ type extendsResult struct {
- 	include             []any
+@@ -30,6 +30,7 @@ type extendsResult struct {
  	exclude             []any
  	files               []any
+ 	contentMappers      []any
 +	plugins             []any
  	compileOnSave       bool
- 	extendedSourceFiles collections.Set[string]
+ 	extendedSourceFiles collections.Set[tspath.RootedFilePath]
  }
-@@ -1128,6 +1129,18 @@ func parseConfig(
+@@ -1071,6 +1072,26 @@ func parseConfig(
  					result.compileOnSave = compileOnSave
  				}
  			}
-+			// compilerOptions.plugins has no field on core.CompilerOptions -- it is
-+			// carried purely as raw JSON -- so mergeCompilerOptions below never
-+			// brings it across `extends` the way it does typed options. Collect it
-+			// here so a plugins array declared only in a base config stays visible
-+			// to consumers reading ParsedCommandLine.Raw.
++			// tsc-p modification: the typed options merge below carries at most
++			// plugin *names* across `extends` (core.CompilerOptions keeps nothing
++			// else of a plugins entry), and never the raw entries. tsc-p's plugins
++			// read their names and options -- alias, define, rules -- from
++			// ParsedCommandLine.Raw, so collect the array here so a plugins array
++			// declared only in a base config stays visible there.
++			//
++			// Permanent, not pending upstream: reported as
++			// microsoft/TypeScript#63975 and declined --
++			// "We don't support plugins. We just ignore that entirely, let alone
++			// do any extending." That is reasonable upstream, where nothing reads
++			// the array; tsc-p reads it to activate its compiled-in plugins, so
++			// the fork needs it. Do not re-file it.
 +			if extendedRawMap, ok := extendsRaw.(*collections.OrderedMap[string, any]); ok {
 +				if extendedCompilerOptions, ok := extendedRawMap.GetOrZero("compilerOptions").(*collections.OrderedMap[string, any]); ok {
 +					if plugins, ok := extendedCompilerOptions.GetOrZero("plugins").([]any); ok {
@@ -26,12 +34,12 @@ index cee44d8a1e..0a4b2c2e83 100644
 +					}
 +				}
 +			}
- 			mergeCompilerOptions(result.options, extendedConfig.options, extendsRaw)
+ 			mergeParsedCompilerOptions(result.options, extendedConfig.options, extendsRaw)
  		}
  	}
-@@ -1154,6 +1167,17 @@ func parseConfig(
- 		if result.files != nil {
- 			ownConfig.raw.(*collections.OrderedMap[string, any]).Set("files", result.files)
+@@ -1099,6 +1120,17 @@ func parseConfig(
+ 		if result.contentMappers != nil && !ownConfig.raw.(*collections.OrderedMap[string, any]).Has("contentMappers") {
+ 			ownConfig.raw.(*collections.OrderedMap[string, any]).Set("contentMappers", result.contentMappers)
  		}
 +		if result.plugins != nil {
 +			ownRawMap := ownConfig.raw.(*collections.OrderedMap[string, any])
@@ -48,18 +56,10 @@ index cee44d8a1e..0a4b2c2e83 100644
  			ownConfig.raw.(*collections.OrderedMap[string, any]).Set("compileOnSave", result.compileOnSave)
  		}
 diff --git a/tsc/internal/tsoptions/tsconfigparsing_test.go b/tsc/internal/tsoptions/tsconfigparsing_test.go
-index 3ba6431a67..9d9804c1fe 100644
+index 065d05bec34..b0754aa83a9 100644
 --- a/tsc/internal/tsoptions/tsconfigparsing_test.go
 +++ b/tsc/internal/tsoptions/tsconfigparsing_test.go
-@@ -9,6 +9,7 @@ import (
- 	"testing"
- 
- 	"github.com/microsoft/TypeScript/tsc/internal/ast"
-+	"github.com/microsoft/TypeScript/tsc/internal/collections"
- 	"github.com/microsoft/TypeScript/tsc/internal/core"
- 	"github.com/microsoft/TypeScript/tsc/internal/diagnostics"
- 	"github.com/microsoft/TypeScript/tsc/internal/diagnosticwriter"
-@@ -1340,3 +1341,90 @@ func TestExtendedConfigConfigDirPathsAreNotCached(t *testing.T) {
+@@ -2053,3 +2053,90 @@ func TestExtendedConfigConfigDirPathsAreNotCached(t *testing.T) {
  	paths := parseConfig("/packages/b/tsconfig.json").CompilerOptions().Paths
  	assert.DeepEqual(t, paths.GetOrZero("@pkg/*"), []string{"/packages/b/src/*"})
  }
@@ -87,8 +87,8 @@ index 3ba6431a67..9d9804c1fe 100644
 +
 +	parse := func(t *testing.T, files map[string]string) *tsoptions.ParsedCommandLine {
 +		t.Helper()
-+		host := tsoptionstest.NewVFSParseConfigHost(files, "/", true /*useCaseSensitiveFileNames*/)
-+		parsed, errors := tsoptions.GetParsedCommandLineOfConfigFile("/tsconfig.json", nil, nil, host, &memoCache{})
++		fs := tsoptionstest.NewVFS(files, tspath.CaseSensitive)
++		parsed, errors := tsoptions.GetParsedCommandLineOfConfigFile("/tsconfig.json", nil, nil, fs, nil)
 +		assert.Assert(t, len(errors) == 0, "unexpected errors: %v", errors)
 +		return parsed
 +	}

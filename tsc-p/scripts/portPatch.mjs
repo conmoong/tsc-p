@@ -1,7 +1,7 @@
 // Regenerates the tsc-p patch on top of a different upstream ref, producing a
 // release candidate:
 //
-//   node tsc-p/scripts/portPatch.mjs --onto upstream/ts7-release [--from dev] [--branch release-candidate]
+//   node tsc-p/scripts/portPatch.mjs --onto upstream/release-7.1 [--from dev] [--branch release-candidate]
 //
 // The release lane is a DERIVED artifact, never a hand-maintained branch. Each
 // run rebuilds it from scratch, so nothing diverges and conflicts can never
@@ -43,9 +43,14 @@ const DEV_LANE_ONLY_FILES = [
 // each entry. Keep this empty whenever possible: an entry here means the same
 // change is expressed twice and both copies have to be kept honest.
 const LANE_EXCLUDES = {
-    "ts7-release": [
-        // The compilerOptions.plugins/extends fix. On main it neighbours the
-        // contentMappers handling, which ts7-release does not have.
+    // release-7.1 was cut from main at the beta; main has moved on since. All
+    // three go away once upstream re-merges main into the lane (see the README
+    // in tsc-p/patches/release-7.1/).
+    "release-7.1": [
+        // tsc-p's block follows line-ending rules main rewrote after the beta.
+        ".gitattributes",
+        // The compilerOptions.plugins/extends fix. On main it neighbours
+        // contentMappers fields the beta does not have.
         "tsc/internal/tsoptions/tsconfigparsing.go",
         "tsc/internal/tsoptions/tsconfigparsing_test.go",
     ],

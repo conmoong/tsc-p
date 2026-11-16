@@ -1,0 +1,98 @@
+diff --git a/tsc/internal/tscp/bouncer_emit_test.go b/tsc/internal/tscp/bouncer_emit_test.go
+index d6e2dca2c41..7fe1b024627 100644
+--- a/tsc/internal/tscp/bouncer_emit_test.go
++++ b/tsc/internal/tscp/bouncer_emit_test.go
+@@ -50,11 +50,10 @@ func emitBouncerProject(t *testing.T, files map[string]string, plugins []hooks.E
+ 		host = &pluginCompilerHost{CompilerHost: host, plugins: plugins}
+ 	}
+ 
+-	program, err := compiler.NewProgram(context.Background(), compiler.ProgramOptions{
++	program := compiler.NewProgram(compiler.ProgramOptions{
+ 		ProgramConfig: compiler.ProgramConfig{Config: withRaw(tsoptions.NewParsedCommandLine(bouncerOptions(), []tspath.RootedFilePath{"/src/index.ts"}, nil, "/src", fs.CaseSensitivity()), raw)},
+ 		ProgramHosts:  compiler.ProgramHosts{Host: host},
+ 	})
+-	assert.NilError(t, err)
+ 
+ 	ctx := context.Background()
+ 	assert.Assert(t, len(program.GetSyntacticDiagnostics(ctx, nil)) == 0, "fixture has syntax errors")
+diff --git a/tsc/internal/tscp/emit_test.go b/tsc/internal/tscp/emit_test.go
+index 34f3b9c8dd7..0655e27b31c 100644
+--- a/tsc/internal/tscp/emit_test.go
++++ b/tsc/internal/tscp/emit_test.go
+@@ -114,11 +114,10 @@ func emitFixture(t *testing.T, files map[string]string, options *core.CompilerOp
+ 		}
+ 	}
+ 
+-	program, err := compiler.NewProgram(context.Background(), compiler.ProgramOptions{
++	program := compiler.NewProgram(compiler.ProgramOptions{
+ 		ProgramConfig: compiler.ProgramConfig{Config: tsoptions.NewParsedCommandLine(options, fileNames, nil, "/src", fs.CaseSensitivity())},
+ 		ProgramHosts:  compiler.ProgramHosts{Host: host},
+ 	})
+-	assert.NilError(t, err)
+ 
+ 	ctx := context.Background()
+ 	assert.Assert(t, len(program.GetSyntacticDiagnostics(ctx, nil)) == 0, "fixture has syntax errors")
+diff --git a/tsc/internal/tscp/graph_emit_test.go b/tsc/internal/tscp/graph_emit_test.go
+index 55f2eb93fdf..1cf233cb4cc 100644
+--- a/tsc/internal/tscp/graph_emit_test.go
++++ b/tsc/internal/tscp/graph_emit_test.go
+@@ -68,11 +68,10 @@ func emitGraphFixture(t *testing.T, sources map[string]string, config map[string
+ 	options := baseOptions()
+ 	options.Module = core.ModuleKindESNext
+ 
+-	program, err := compiler.NewProgram(context.Background(), compiler.ProgramOptions{
++	program := compiler.NewProgram(compiler.ProgramOptions{
+ 		ProgramConfig: compiler.ProgramConfig{Config: tsoptions.NewParsedCommandLine(options, fileNames, nil, "/src", fs.CaseSensitivity())},
+ 		ProgramHosts:  compiler.ProgramHosts{Host: host},
+ 	})
+-	assert.NilError(t, err)
+ 
+ 	ctx := context.Background()
+ 	assert.Assert(t, len(program.GetSyntacticDiagnostics(ctx, nil)) == 0, "fixture has syntax errors")
+diff --git a/tsc/internal/tscp/paris_emit_test.go b/tsc/internal/tscp/paris_emit_test.go
+index 24089e1bd4d..92670994a08 100644
+--- a/tsc/internal/tscp/paris_emit_test.go
++++ b/tsc/internal/tscp/paris_emit_test.go
+@@ -105,11 +105,10 @@ func emitParis(t *testing.T, sources map[string]string, define map[string]any) (
+ 	options := baseOptions()
+ 	options.Module = core.ModuleKindESNext
+ 
+-	program, err := compiler.NewProgram(context.Background(), compiler.ProgramOptions{
++	program := compiler.NewProgram(compiler.ProgramOptions{
+ 		ProgramConfig: compiler.ProgramConfig{Config: tsoptions.NewParsedCommandLine(options, fileNames, nil, "/src", fs.CaseSensitivity())},
+ 		ProgramHosts:  compiler.ProgramHosts{Host: host},
+ 	})
+-	assert.NilError(t, err)
+ 
+ 	ctx := context.Background()
+ 	assert.Assert(t, len(program.GetSyntacticDiagnostics(ctx, nil)) == 0, "fixture has syntax errors")
+diff --git a/tsc/internal/tscp/pathrewrite_emit_test.go b/tsc/internal/tscp/pathrewrite_emit_test.go
+index 6ebce2de55f..ce730866c43 100644
+--- a/tsc/internal/tscp/pathrewrite_emit_test.go
++++ b/tsc/internal/tscp/pathrewrite_emit_test.go
+@@ -106,11 +106,10 @@ func emitAliasProjectWithRaw(t *testing.T, files map[string]string, options *cor
+ 		host = &pluginCompilerHost{CompilerHost: host, plugins: plugins}
+ 	}
+ 
+-	program, err := compiler.NewProgram(context.Background(), compiler.ProgramOptions{
++	program := compiler.NewProgram(compiler.ProgramOptions{
+ 		ProgramConfig: compiler.ProgramConfig{Config: withRaw(tsoptions.NewParsedCommandLine(options, []tspath.RootedFilePath{"/src/index.ts"}, nil, "/src", fs.CaseSensitivity()), raw)},
+ 		ProgramHosts:  compiler.ProgramHosts{Host: host},
+ 	})
+-	assert.NilError(t, err)
+ 
+ 	ctx := context.Background()
+ 	assert.Assert(t, len(program.GetSyntacticDiagnostics(ctx, nil)) == 0, "fixture has syntax errors")
+@@ -264,11 +263,10 @@ declare global {
+ 	var host compiler.CompilerHost = compiler.NewCompilerHost(fs, bundled.LibPath(), nil, nil, nil)
+ 	host = &pluginCompilerHost{CompilerHost: host, plugins: hostPlugins}
+ 
+-	program, err := compiler.NewProgram(context.Background(), compiler.ProgramOptions{
++	program := compiler.NewProgram(compiler.ProgramOptions{
+ 		ProgramConfig: compiler.ProgramConfig{Config: tsoptions.NewParsedCommandLine(options, []tspath.RootedFilePath{"/src/index.tsx"}, nil, "/src", fs.CaseSensitivity())},
+ 		ProgramHosts:  compiler.ProgramHosts{Host: host},
+ 	})
+-	assert.NilError(t, err)
+ 
+ 	ctx := context.Background()
+ 	assert.Assert(t, len(program.GetSyntacticDiagnostics(ctx, nil)) == 0, "fixture has syntax errors")

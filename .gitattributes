@@ -25,12 +25,8 @@ CONTRIBUTING.md merge=ours
 SECURITY.md merge=ours
 SUPPORT.md merge=ours
 
-# tsc-p: Herebyfile.mjs's release-profile pin (nativePreviewReleaseVersion,
-# produceNativePreviewVsix, produceTypeScriptNightlyVsix) permanently
-# diverges from whatever upstream main is currently prepping (e.g. the next
-# release's nightly builds) — that's expected, not a real conflict to
-# resolve. Keeping dev's version avoids the nightly canary tripping on this
-# every single night while it still merges everything else from upstream
-# normally. A real, deliberate stable-tag re-pin is done by hand without
-# this driver configured, so it still sees and resolves this properly.
-Herebyfile.mjs merge=ours
+# Herebyfile.mjs is deliberately NOT merge=ours. tsc-p changes one line of it
+# (the typeScriptReleaseVersion pin), and merge=ours keeps the whole file, which
+# silently freezes every other upstream change to the build script. A normal
+# merge carries upstream's edits and conflicts only if upstream touches that
+# one line, which it does not on main.

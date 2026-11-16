@@ -6,9 +6,9 @@
 # When the merge is clean it also opens (or updates) a pull request bringing
 # upstream main into `dev`, so keeping the fork current is one click rather
 # than a chore. The merge is performed HERE, not by GitHub: `.gitattributes`
-# resolves README.md and Herebyfile.mjs with `merge=ours`, which is a custom
-# driver requiring `git config merge.ours.driver true` — GitHub's merge button
-# has no such config and would conflict on those files every single time. By
+# resolves README.md and the project-identity docs with `merge=ours`, which is
+# a custom driver requiring `git config merge.ours.driver true` — GitHub's merge
+# button has no such config and would conflict on those files every time. By
 # pushing an already-merged branch, the PR is a fast-forward and merges cleanly.
 #
 # Nothing is ever pushed to dev directly and nothing is published to npm; this
@@ -160,7 +160,7 @@ jobs:
           Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
           The merge was performed in CI with \`merge.ours.driver\` configured, so the
-          \`.gitattributes\` rules for README.md and Herebyfile.mjs are already applied
+          \`.gitattributes\` rules for README.md and the identity docs are already applied
           and this should merge as a fast-forward. Rebuilt nightly against the newest
           upstream commit; safe to merge or ignore."
 

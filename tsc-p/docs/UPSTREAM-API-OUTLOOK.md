@@ -6,7 +6,7 @@ snapshot of an actively moving target — it separates **what is verifiable in
 the tree today** from **what is planned** from **what is inference**. Re-check
 before relying on any of it.
 
-*Last reviewed: 2026-11-12, against `upstream/main` @ `753fc92a62` and the
+*Last reviewed: 2026-11-16, against `upstream/main` @ `6bdcb54d23` and the
 7.1 beta (`v7.1-beta`, `release-7.1` @ `3e9236361f`, announced 2026-10-20).*
 
 ## The thesis
@@ -216,6 +216,9 @@ package in `tsconfig.json`:
   ]
 }
 ```
+
+On `main` (after the beta), a registration can also narrow itself to an
+`include` glob, and `extension` defaults from the mapper package's manifest.
 
 Four properties define the design, and each is deliberate:
 
