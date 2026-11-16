@@ -65,6 +65,18 @@ jobs:
           git fetch --no-tags upstream "$UPSTREAM_LANE:refs/remotes/upstream/$UPSTREAM_LANE"
           git fetch --no-tags upstream main:refs/remotes/upstream/main
           git fetch --no-tags origin "release-candidate:refs/remotes/origin/release-candidate" || true
+          # portPatch.mjs stamps upstream.tag from `git describe --exact-match`,
+          # so the lane tip's own tags must be local. Upstream has too many tags
+          # to fetch them all; fetch only the stable vX.Y.Z ones pointing at the
+          # tip (the peeled ^{} line is the commit an annotated tag points at).
+          # Prerelease tags (v7.1-beta) are skipped: upstream.tag records a
+          # stable release, and a real tag forbids a prerelease version.
+          tip="$(git rev-parse "upstream/$UPSTREAM_LANE")"
+          git ls-remote --tags upstream 'v*' \
+            | awk -v tip="$tip" '$1 == tip { sub("^refs/tags/", "", $2); sub("\\^\\{\\}$", "", $2); print $2 }' \
+            | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } \
+            | sort -u \
+            | while read -r tag; do git fetch --no-tags upstream "refs/tags/$tag:refs/tags/$tag"; done
 
       # The previous candidate records its inputs as commit trailers. If both
       # still match, nothing can have changed and the whole job is a no-op.
