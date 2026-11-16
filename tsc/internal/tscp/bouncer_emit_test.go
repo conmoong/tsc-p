@@ -50,10 +50,11 @@ func emitBouncerProject(t *testing.T, files map[string]string, plugins []hooks.E
 		host = &pluginCompilerHost{CompilerHost: host, plugins: plugins}
 	}
 
-	program := compiler.NewProgram(compiler.ProgramOptions{
-		Config: withRaw(tsoptions.NewParsedCommandLine(bouncerOptions(), []tspath.RootedFilePath{"/src/index.ts"}, nil, "/src", fs.CaseSensitivity()), raw),
-		Host:   host,
+	program, err := compiler.NewProgram(context.Background(), compiler.ProgramOptions{
+		ProgramConfig: compiler.ProgramConfig{Config: withRaw(tsoptions.NewParsedCommandLine(bouncerOptions(), []tspath.RootedFilePath{"/src/index.ts"}, nil, "/src", fs.CaseSensitivity()), raw)},
+		ProgramHosts:  compiler.ProgramHosts{Host: host},
 	})
+	assert.NilError(t, err)
 
 	ctx := context.Background()
 	assert.Assert(t, len(program.GetSyntacticDiagnostics(ctx, nil)) == 0, "fixture has syntax errors")

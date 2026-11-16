@@ -106,10 +106,11 @@ func emitAliasProjectWithRaw(t *testing.T, files map[string]string, options *cor
 		host = &pluginCompilerHost{CompilerHost: host, plugins: plugins}
 	}
 
-	program := compiler.NewProgram(compiler.ProgramOptions{
-		Config: withRaw(tsoptions.NewParsedCommandLine(options, []tspath.RootedFilePath{"/src/index.ts"}, nil, "/src", fs.CaseSensitivity()), raw),
-		Host:   host,
+	program, err := compiler.NewProgram(context.Background(), compiler.ProgramOptions{
+		ProgramConfig: compiler.ProgramConfig{Config: withRaw(tsoptions.NewParsedCommandLine(options, []tspath.RootedFilePath{"/src/index.ts"}, nil, "/src", fs.CaseSensitivity()), raw)},
+		ProgramHosts:  compiler.ProgramHosts{Host: host},
 	})
+	assert.NilError(t, err)
 
 	ctx := context.Background()
 	assert.Assert(t, len(program.GetSyntacticDiagnostics(ctx, nil)) == 0, "fixture has syntax errors")
@@ -263,10 +264,11 @@ declare global {
 	var host compiler.CompilerHost = compiler.NewCompilerHost(fs, bundled.LibPath(), nil, nil, nil)
 	host = &pluginCompilerHost{CompilerHost: host, plugins: hostPlugins}
 
-	program := compiler.NewProgram(compiler.ProgramOptions{
-		Config: tsoptions.NewParsedCommandLine(options, []tspath.RootedFilePath{"/src/index.tsx"}, nil, "/src", fs.CaseSensitivity()),
-		Host:   host,
+	program, err := compiler.NewProgram(context.Background(), compiler.ProgramOptions{
+		ProgramConfig: compiler.ProgramConfig{Config: tsoptions.NewParsedCommandLine(options, []tspath.RootedFilePath{"/src/index.tsx"}, nil, "/src", fs.CaseSensitivity())},
+		ProgramHosts:  compiler.ProgramHosts{Host: host},
 	})
+	assert.NilError(t, err)
 
 	ctx := context.Background()
 	assert.Assert(t, len(program.GetSyntacticDiagnostics(ctx, nil)) == 0, "fixture has syntax errors")

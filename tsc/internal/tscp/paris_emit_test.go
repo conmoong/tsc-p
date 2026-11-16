@@ -105,10 +105,11 @@ func emitParis(t *testing.T, sources map[string]string, define map[string]any) (
 	options := baseOptions()
 	options.Module = core.ModuleKindESNext
 
-	program := compiler.NewProgram(compiler.ProgramOptions{
-		Config: tsoptions.NewParsedCommandLine(options, fileNames, nil, "/src", fs.CaseSensitivity()),
-		Host:   host,
+	program, err := compiler.NewProgram(context.Background(), compiler.ProgramOptions{
+		ProgramConfig: compiler.ProgramConfig{Config: tsoptions.NewParsedCommandLine(options, fileNames, nil, "/src", fs.CaseSensitivity())},
+		ProgramHosts:  compiler.ProgramHosts{Host: host},
 	})
+	assert.NilError(t, err)
 
 	ctx := context.Background()
 	assert.Assert(t, len(program.GetSyntacticDiagnostics(ctx, nil)) == 0, "fixture has syntax errors")
