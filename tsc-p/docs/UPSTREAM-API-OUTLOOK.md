@@ -194,8 +194,13 @@ results. Round-tripping a JSDoc-heavy `.d.ts` through
   the file triggers it, for `.ts` and `.d.ts` alike and for line comments as
   well as JSDoc. Minimal repro: `createSourceFile("a.d.ts", "/** Doc. */\nexport
   declare const a: number;\n").sourceFile`, `updateSourceFile` with its own
-  statements, `printFile` → the doc comment is emitted twice. Still present
-  three weeks after the beta, and not yet reported upstream.
+  statements, `printFile` → the doc comment is emitted twice. Present in the
+  published `typescript@7.1.0-beta`. Tracked upstream as
+  [#64859](https://github.com/microsoft/TypeScript/issues/64859) (milestoned
+  for 7.1.1): the client-side encoder sends a synthesized node's position −1
+  as 0, so the printer treats every synthesized node, the rebuilt
+  `SourceFile` included, as sitting at the start of the file and attaches its
+  leading comments there.
 
 That last one is a bug and will be fixed; it is not an architectural limit and
 should not be leaned on. The durable difference is narrower: **tsc-p transforms
@@ -542,7 +547,7 @@ behind it at runtime. Bouncer is only correct where one tool owns both outputs.
 | `isolatedDeclarations` adoption, and oxc-generated `.d.ts` in defaults | Removes the compiler from the pipeline entirely — the one pressure with no counterweight |
 | `runExternalCode` broadening beyond content mappers | A general in-compilation plugin host |
 | The upstream Wasm build ([#63813](https://github.com/microsoft/TypeScript/issues/63813), committed for 7.1) | Overlaps tsc-p's WASI target; an upstream-maintained build would carry fixes tsc-p currently works around |
-| A fix for the `updateSourceFile` comment duplication | Until it lands, no client-side declaration transform produces clean output |
+| A fix for the `updateSourceFile` comment duplication ([#64859](https://github.com/microsoft/TypeScript/issues/64859), milestoned 7.1.1) | Until it lands, no client-side declaration transform produces clean output |
 
 Related: [#63703](https://github.com/microsoft/TypeScript/issues/63703) (7.1
 iteration plan — as planned: Beta 2026-10-06, RC 2026-11-10, Stable 2026-11-24; the beta actually shipped 2026-10-20 — with
