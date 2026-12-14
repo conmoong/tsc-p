@@ -60,6 +60,9 @@ type ProgramHosts struct {
 type ProgramFactories struct {
 	CreateCheckerPool    func(*Program) CheckerPool
 	CreateModuleResolver func(module.ResolverOptions) module.Resolver
+	// AssignCheckers, for testing, returns the index of the checker for each
+	// file of the program, in place of the usual checker count and assignment.
+	AssignCheckers func(files []*ast.SourceFile) []int
 }
 
 func (p *ProgramConfig) canUseProjectReferenceSource() bool {
@@ -332,7 +335,7 @@ func NewProgram(ctx context.Context, opts ProgramOptions) (*Program, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	p.initCheckerPool(opts.CreateCheckerPool)
+	p.initCheckerPool(opts.CreateCheckerPool, opts.AssignCheckers)
 	p.verifyCompilerOptions()
 	p.collectContentMapperOptionDiagnostics()
 	if err := ctx.Err(); err != nil {
@@ -391,7 +394,7 @@ func (p *Program) ReuseProgram(
 		// Content-mapped files are produced by running an external transform, which a plain reparse can't
 		// reproduce. Re-run the transform through the host; any failure (or a missing file) falls back to
 		// a full rebuild so the file loader's failure policy runs.
-		mapper := p.opts.Config.GetContentMapperForFileName(oldFile.FileName())
+		mapper := p.GetContentMapper(oldFile)
 		var err error
 		files, transformErr := newHost.GetContentMappedSourceFiles(oldFile.ParseOptions(), mapper)
 		newFile, err = files.Canonical, transformErr
@@ -462,11 +465,11 @@ func (p *Program) ReuseProgram(
 		}
 	}
 	result.replaceSyntheticImports(newFile, newSupplementalFiles)
-	result.initCheckerPool(createCheckerPool)
+	result.initCheckerPool(createCheckerPool, nil)
 	return result, newFile, true
 }
 
-func (p *Program) initCheckerPool(create func(*Program) CheckerPool) {
+func (p *Program) initCheckerPool(create func(*Program) CheckerPool, assign func([]*ast.SourceFile) []int) {
 	if !p.finishedProcessing {
 		panic("Program must finish processing files before initializing checker pool")
 	}
@@ -474,7 +477,7 @@ func (p *Program) initCheckerPool(create func(*Program) CheckerPool) {
 	if create != nil {
 		p.checkerPool = create(p)
 	} else {
-		pool := newCheckerPoolWithTracing(p, p.hosts.Tracing)
+		pool := newCheckerPoolWithAssignment(p, p.hosts.Tracing, assign)
 		p.checkerPool = pool
 		p.compilerCheckerPool = pool
 	}
@@ -596,7 +599,7 @@ func (p *Program) GetContentMapper(file *ast.SourceFile) *contentmapper.Mapper {
 	if file.ContentMapper() == "" {
 		return nil
 	}
-	mapper := p.opts.Config.GetContentMapperForFileName(file.FileName())
+	mapper := p.projectReferenceFileMapper.getContentMapperConfigForSource(file.PathKey()).GetContentMapperForFileName(file.FileName())
 	if mapper != nil && mapper.Identity() == file.ContentMapper() {
 		return mapper
 	}
@@ -604,7 +607,7 @@ func (p *Program) GetContentMapper(file *ast.SourceFile) *contentmapper.Mapper {
 }
 
 func (p *Program) ContentMapperExtensionForFileName(fileName tspath.RootedFilePath) string {
-	return p.opts.Config.ContentMapperExtensionForFileName(fileName)
+	return p.projectReferenceFileMapper.getContentMapperConfigForSource(p.caseSensitivity.PathKey(fileName.AsPath())).ContentMapperExtensionForFileName(fileName)
 }
 
 func (p *Program) ContentMapperExtensionRewrites() []tspath.ExtensionRewrite {
@@ -1013,7 +1016,18 @@ func (p *Program) collectContentMapperOptionDiagnostics() {
 	}
 	optionDiagnostics := project.Diagnostics()
 	p.contentMapperOptionDiagnostics = core.Map(optionDiagnostics, func(diagnostic contentmapper.OptionDiagnostic) *ast.Diagnostic {
-		file, loc := tsoptions.GetContentMapperOptionDiagnosticLocation(p.opts.Config, diagnostic.Mapper, diagnostic.Path)
+		config := p.opts.Config
+		if p.projectReferenceFileMapper.useSourceOfProjectReference {
+			// Referenced mappers cannot report diagnostics unless their sources were parsed, which does not happen when redirected to declaration outputs.
+			p.RangeResolvedProjectReference(func(_ tspath.PathKey, ref *tsoptions.ParsedCommandLine, _ *tsoptions.ParsedCommandLine, _ int) bool {
+				if ref != nil && slices.Contains(ref.ContentMappers(), diagnostic.Mapper) {
+					config = ref
+					return false
+				}
+				return true
+			})
+		}
+		file, loc := tsoptions.GetContentMapperOptionDiagnosticLocation(config, diagnostic.Mapper, diagnostic.Path)
 		return ast.NewExternalDiagnostic(file, loc, diagnostic.Source, diagnostics.CategoryError, diagnostic.Code, diagnostic.MessageText)
 	})
 }
