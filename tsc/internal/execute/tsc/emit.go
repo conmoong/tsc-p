@@ -72,10 +72,9 @@ func EmitAndReportStatistics(ctx context.Context, input EmitInput) (CompileAndEm
 		statistics.Report(input.Writer, input.Testing)
 	}
 
-	// tsc-p: see hasErrorDiagnostics.
-	if result.EmitResult.EmitSkipped && hasErrorDiagnostics(result.Diagnostics) {
+	if result.EmitResult.EmitSkipped && hasErrorDiagnostics(result.Diagnostics) { // tsc-p modification: see tscp_status.go
 		result.Status = ExitStatusDiagnosticsPresent_OutputsSkipped
-	} else if hasErrorDiagnostics(result.Diagnostics) {
+	} else if hasErrorDiagnostics(result.Diagnostics) { // tsc-p modification
 		result.Status = ExitStatusDiagnosticsPresent_OutputsGenerated
 	}
 	return result, statistics
@@ -200,22 +199,4 @@ func listFiles(ctx context.Context, input EmitInput, emitResult *compiler.EmitRe
 			fmt.Fprintln(input.Writer, file.FileName())
 		}
 	}
-}
-
-// hasErrorDiagnostics reports whether any diagnostic is error-category.
-//
-// tsc-p addition. Upstream decides the exit status by counting every
-// diagnostic, while its own error summary ("Found N errors") counts only
-// error-category ones; this makes the exit status agree with the summary.
-// No upstream message is warning-category, so upstream behaviour is
-// unchanged. It exists so tsc-p's emit plugins can report warnings — a
-// graph rule at "warning" severity, a deprecated plugin name — without
-// failing a build that otherwise succeeds.
-func hasErrorDiagnostics(diags []*ast.Diagnostic) bool {
-	for _, d := range diags {
-		if d.Category() == diagnostics.CategoryError {
-			return true
-		}
-	}
-	return false
 }

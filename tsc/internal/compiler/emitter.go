@@ -17,7 +17,6 @@ import (
 	"github.com/microsoft/TypeScript/tsc/internal/transformers/jsxtransforms"
 	"github.com/microsoft/TypeScript/tsc/internal/transformers/moduletransforms"
 	"github.com/microsoft/TypeScript/tsc/internal/transformers/tstransforms"
-	"github.com/microsoft/TypeScript/tsc/internal/tscp/hooks"
 	"github.com/microsoft/TypeScript/tsc/internal/tsoptions"
 	"github.com/microsoft/TypeScript/tsc/internal/tspath"
 )
@@ -90,15 +89,7 @@ func (e *emitter) runScriptTransformers(emitResolver printer.EmitResolver, sourc
 	for _, transformer := range getScriptTransformers(emitResolver, e.host, sourceFile) {
 		sourceFile = transformer.TransformSourceFile(sourceFile)
 	}
-	// tsc-p modification: drain build-failing diagnostics recorded by plugin
-	// transformers for this file into the emit result.
-	for _, plugin := range hooks.PluginsFromHost(e.host) {
-		if provider, ok := plugin.(hooks.FileDiagnosticsProvider); ok {
-			for _, diagnostic := range provider.TakeDiagnostics(sourceFile.PathKey()) {
-				e.emitterDiagnostics.Add(diagnostic)
-			}
-		}
-	}
+	e.tscpTakeScriptDiagnostics(sourceFile) // tsc-p modification: see tscp_emitter.go
 	return sourceFile
 }
 
@@ -111,25 +102,7 @@ func (e *emitter) runDeclarationTransformers(emitResolver printer.EmitResolver, 
 		sourceFile = transformer.TransformSourceFile(sourceFile)
 		diags = append(diags, transformer.GetDiagnostics()...)
 	}
-	// tsc-p modification: emit-plugin hook point. Plugin transformers run
-	// after the declaration transformer has constructed the declaration AST
-	// and before the declaration printer writes the file.
-	for _, plugin := range hooks.PluginsFromHost(e.host) {
-		if pluginTransformer := plugin.DeclarationTransformer(emitResolver.EmitContext(), e.host); pluginTransformer != nil {
-			sourceFile = pluginTransformer.TransformSourceFile(sourceFile)
-		}
-		// tsc-p modification: drain build-failing plugin diagnostics into the
-		// emit result, NOT into diags: upstream treats any declaration
-		// diagnostic as "this file's declarations could not be generated" and
-		// skips writing its .d.ts. A provider's finding can concern any file
-		// (graph hands a cycle to whichever call first observes it), so
-		// routing it into diags dropped an unrelated file's .d.ts at random.
-		if provider, ok := plugin.(hooks.FileDiagnosticsProvider); ok {
-			for _, diagnostic := range provider.TakeDiagnostics(sourceFile.PathKey()) {
-				e.emitterDiagnostics.Add(diagnostic)
-			}
-		}
-	}
+	sourceFile = e.tscpRunDeclarationPlugins(emitResolver, sourceFile) // tsc-p modification: see tscp_emitter.go
 	return sourceFile, diags
 }
 
@@ -219,14 +192,7 @@ func getScriptTransformers(emitResolver printer.EmitResolver, host printer.EmitH
 
 	tx = append(tx, estransforms.NewUseStrictTransformer(&opts))
 
-	// tsc-p modification: emit-plugin hook point. Plugin transformers run
-	// after import elision and before module lowering so one rewrite flows
-	// into both ESM and CommonJS output.
-	for _, plugin := range hooks.PluginsFromHost(host) {
-		if pluginTransformer := plugin.ScriptTransformer(emitContext, host); pluginTransformer != nil {
-			tx = append(tx, pluginTransformer)
-		}
-	}
+	tx = tscpAppendScriptTransformers(tx, emitContext, host) // tsc-p modification: see tscp_emitter.go
 
 	// transform module syntax
 	tx = append(tx, getModuleTransformer(&opts))

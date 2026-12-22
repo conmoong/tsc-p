@@ -1,11 +1,3 @@
-*.js linguist-language=TypeScript
-**/*.json linguist-language=jsonc
-
-* text=auto eol=lf
-
-# Preserve line-ending-sensitive fixtures exactly.
-tsc/testdata/** -text
-
 # tsc-p: files this fork replaces wholesale keep tsc-p's version on every
 # upstream merge (one-time per clone: git config merge.ours.driver true).
 #
@@ -29,3 +21,11 @@ CODE_OF_CONDUCT.md merge=ours
 CONTRIBUTING.md merge=ours
 SECURITY.md merge=ours
 SUPPORT.md merge=ours
+
+*.js linguist-language=TypeScript
+**/*.json linguist-language=jsonc
+
+* text=auto eol=lf
+
+# Preserve line-ending-sensitive fixtures exactly.
+tsc/testdata/** -text

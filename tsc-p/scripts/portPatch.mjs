@@ -67,11 +67,9 @@ const MODIFIED_UPSTREAM_FILES = [
     "SUPPORT.md",
     "README.md",
     "package.json",
-    "tsc/internal/compiler/emitHost.go",
     "tsc/internal/compiler/emitter.go",
     "tsc/internal/execute/tsc/emit.go",
     "tsc/internal/tsoptions/tsconfigparsing.go",
-    "tsc/internal/tsoptions/tsconfigparsing_test.go",
 ];
 
 const args = process.argv.slice(2);

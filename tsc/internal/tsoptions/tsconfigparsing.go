@@ -32,7 +32,6 @@ type extendsResult struct {
 	contentMappers           []any
 	contentMappersConfigFile tspath.RootedFilePath
 	contentMapperSourceFile  *ast.SourceFile
-	plugins                  []any
 	compileOnSave            bool
 	extendedSourceFiles      collections.Set[tspath.RootedFilePath]
 }
@@ -1046,12 +1045,14 @@ func parseConfig(
 		// we wouldn't know which directory to use unless we store it here.
 		ownConfig.options.PathsBasePath = basePath
 	}
+	var tscpPlugins []any // tsc-p modification: see tscp_plugins.go
 
 	applyExtendedConfig := func(result *extendsResult, extendedConfigPath tspath.RootedFilePath) {
 		extendedConfig, extendedErrors := getExtendedConfig(sourceFile, extendedConfigPath, fs, resolutionStack, extendedConfigCache, result)
 		errors = append(errors, extendedErrors...)
 		if extendedConfig != nil && extendedConfig.options != nil {
 			extendsRaw := extendedConfig.raw
+			tscpPlugins = tscpExtendedPlugins(extendsRaw, tscpPlugins) // tsc-p modification: see tscp_plugins.go
 			relativeDifference := ""
 			rebaseExtendedSpecs := func(specs []any) []any {
 				return core.Map(specs, func(value any) any {
@@ -1111,26 +1112,6 @@ func parseConfig(
 					result.compileOnSave = compileOnSave
 				}
 			}
-			// tsc-p modification: the typed options merge below carries at most
-			// plugin *names* across `extends` (core.CompilerOptions keeps nothing
-			// else of a plugins entry), and never the raw entries. tsc-p's plugins
-			// read their names and options -- alias, define, rules -- from
-			// ParsedCommandLine.Raw, so collect the array here so a plugins array
-			// declared only in a base config stays visible there.
-			//
-			// Permanent, not pending upstream: reported as
-			// microsoft/TypeScript#63975, where the only maintainer reply was
-			// "We don't even support plugins?" and the issue became a
-			// documentation task. That is reasonable upstream, where nothing
-			// reads the array; tsc-p reads it to activate its compiled-in
-			// plugins, so the fork needs it. Do not re-file it.
-			if extendedRawMap, ok := extendsRaw.(*collections.OrderedMap[string, any]); ok {
-				if extendedCompilerOptions, ok := extendedRawMap.GetOrZero("compilerOptions").(*collections.OrderedMap[string, any]); ok {
-					if plugins, ok := extendedCompilerOptions.GetOrZero("plugins").([]any); ok {
-						result.plugins = plugins
-					}
-				}
-			}
 			mergeParsedCompilerOptions(result.options, extendedConfig.options, extendsRaw)
 		}
 	}
@@ -1161,20 +1142,10 @@ func parseConfig(
 			ownConfig.contentMappersConfigFile = result.contentMappersConfigFile
 			ownConfig.contentMapperSourceFile = result.contentMapperSourceFile
 		}
-		if result.plugins != nil {
-			ownRawMap := ownConfig.raw.(*collections.OrderedMap[string, any])
-			ownCompilerOptions, ok := ownRawMap.GetOrZero("compilerOptions").(*collections.OrderedMap[string, any])
-			if !ok {
-				ownCompilerOptions = collections.NewOrderedMapWithSizeHint[string, any](1)
-				ownRawMap.Set("compilerOptions", ownCompilerOptions)
-			}
-			if !ownCompilerOptions.Has("plugins") {
-				ownCompilerOptions.Set("plugins", result.plugins)
-			}
-		}
 		if result.compileOnSave && !ownConfig.raw.(*collections.OrderedMap[string, any]).Has("compileOnSave") {
 			ownConfig.raw.(*collections.OrderedMap[string, any]).Set("compileOnSave", result.compileOnSave)
 		}
+		tscpApplyExtendedPlugins(ownConfig.raw, tscpPlugins) // tsc-p modification: see tscp_plugins.go
 		if sourceFile != nil {
 			for extendedSourceFile := range result.extendedSourceFiles.Keys() {
 				if caseSensitivity.PathKey(extendedSourceFile.AsPath()) != resolvedPath {
