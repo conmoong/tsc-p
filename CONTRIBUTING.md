@@ -83,9 +83,10 @@ saves.
 
 If your change belongs upstream, follow
 [microsoft/TypeScript's own CONTRIBUTING guide](https://github.com/microsoft/TypeScript/blob/main/CONTRIBUTING.md).
-Their rules are theirs, not ours, and two are easy to trip over: they require a
-signed Microsoft CLA, and they require **explicit disclosure** of AI assistance
-— an undisclosed AI-authored PR is closed without review.
+Their rules are theirs, not ours, and some are easy to trip over: they require
+a signed Microsoft CLA, and they close pull requests for issues without an
+assigned milestone automatically. Their separate rules for coding agents forbid
+trawling the tracker for work to pick from and posting automated comments.
 
 ## Licence
 

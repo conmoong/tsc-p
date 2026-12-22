@@ -1119,11 +1119,11 @@ func parseConfig(
 			// declared only in a base config stays visible there.
 			//
 			// Permanent, not pending upstream: reported as
-			// microsoft/TypeScript#63975 and declined --
-			// "We don't support plugins. We just ignore that entirely, let alone
-			// do any extending." That is reasonable upstream, where nothing reads
-			// the array; tsc-p reads it to activate its compiled-in plugins, so
-			// the fork needs it. Do not re-file it.
+			// microsoft/TypeScript#63975, where the only maintainer reply was
+			// "We don't even support plugins?" and the issue became a
+			// documentation task. That is reasonable upstream, where nothing
+			// reads the array; tsc-p reads it to activate its compiled-in
+			// plugins, so the fork needs it. Do not re-file it.
 			if extendedRawMap, ok := extendsRaw.(*collections.OrderedMap[string, any]); ok {
 				if extendedCompilerOptions, ok := extendedRawMap.GetOrZero("compilerOptions").(*collections.OrderedMap[string, any]); ok {
 					if plugins, ok := extendedCompilerOptions.GetOrZero("plugins").([]any); ok {

@@ -11,10 +11,11 @@ tsc-p is an unofficial downstream fork of
 native compiler (TypeScript 7; the former microsoft/typescript-go was
 consolidated back into microsoft/TypeScript as `tsc/` and is now frozen).
 It adds one thing on top of upstream: a compiled-in emit
-hook that lets first-party "plugins" transform the AST during emit. Two
-plugins ship, each opt-in per project via a ts-patch-style entry in
-tsconfig's compilerOptions.plugins; with nothing configured — the
-default — compiler behaviour is unchanged from upstream, byte for byte.
+hook that lets first-party "plugins" transform the AST (or, for `graph`,
+observe the program) during emit. Five plugins ship, each opt-in per
+project via a ts-patch-style entry in tsconfig's compilerOptions.plugins;
+with nothing configured — the default — compiler behaviour is unchanged
+from upstream, byte for byte.
 Not affiliated with or endorsed by Microsoft.
 
 - **pathrewrite** (`@conmoong/path`): rewrites tsconfig `paths`/
@@ -35,8 +36,10 @@ Not affiliated with or endorsed by Microsoft.
 - **pure** (`@conmoong/pure`): a `@pure` JSDoc tag on a top-level variable
   statement adds `/*#__PURE__*/` before every call/`new` expression on its
   initialisers' module-evaluation spine (function/class bodies excluded),
-  so bundlers can tree-shake the initialiser when unused —
-  microsoft/TypeScript#13721, still open since 2017. An explicit marker,
+  so bundlers can tree-shake the initialiser when unused. TypeScript has
+  no such option, and a hand-written `/*#__PURE__*/` does not survive its
+  CommonJS output for an exported initialiser (`export const x = f()`
+  emits `exports.x = f()` without the comment). An explicit marker,
   never a heuristic; untagged code and unconfigured projects are
   byte-identical to upstream.
 - **paris** (`@conmoong/paris`): conditional compilation + value
@@ -95,7 +98,7 @@ relative to it).
 **This fork is minimal by construction, not minimal by cleanup.** Any
 upstream file you have no reason to touch — `packages/` (including
 `packages/vscode-typescript` and `packages/vscode-typescript-nightly`),
-`tools/`, `Herebyfile.mjs` (beyond the one pinned line noted below), the
+`tools/`, `Herebyfile.mjs`, `tsc/internal/core/version.go`, the
 fourslash harness under `tsc/testdata/`, `.github/workflows/ci.yml`,
 `codeql.yml` — leave completely alone. Never edit it, never delete it, even
 if it looks unused or in your way. Touching a file you don't need turns a
@@ -112,13 +115,11 @@ docs are `merge=ours`, replaced wholesale, and never conflict.
 |---|---|
 | `tsc/internal/compiler/emitter.go` | Two emit-plugin hook points (marked `tsc-p modification`) |
 | `tsc/internal/compiler/emitHost.go` | Forwards plugins from the compiler host, applies the tsconfig-configured defaults, and exposes a resolution-cache lookup for plugins (marked `tsc-p modification`) |
-| `tsc/internal/core/version.go` | Pins the reported compiler version to the stable release tsc-p tracks, instead of upstream's own dev/prerelease string |
 | `tsc/internal/execute/tsc/emit.go` | The exit status counts only error-category diagnostics, matching upstream's own error summary rather than counting every diagnostic. Upstream has no warning-category messages, so its behaviour is unchanged; tsc-p's plugins rely on it to report warnings (a `graph` rule at `"warning"`, a deprecated plugin name) without failing a build. Covers `tsc -b` too, which derives project status from the same result |
-| `tsc/internal/tsoptions/tsconfigparsing.go` | Inherits `compilerOptions.plugins` — names *and* options — across `extends`, in the raw config tsc-p's plugins read. Upstream's typed merge carries at most plugin names: `CompilerOptions.Plugins` keeps nothing else of an entry, and is retained only so tools can report that native TypeScript ignores plugins. **Permanent:** reported upstream ([#63975](https://github.com/microsoft/TypeScript/issues/63975)) and declined — "We don't support plugins. We just ignore that entirely, let alone do any extending." tsc-p reads that array to activate its plugins, so it needs the fix regardless. |
+| `tsc/internal/tsoptions/tsconfigparsing.go` | Inherits `compilerOptions.plugins` — names *and* options — across `extends`, in the raw config tsc-p's plugins read. Upstream's typed merge carries at most plugin names: `CompilerOptions.Plugins` keeps nothing else of an entry, and is retained only so tools can report that native TypeScript ignores plugins. **Permanent:** reported upstream as [#63975](https://github.com/microsoft/TypeScript/issues/63975), where the only maintainer reply was "We don't even support plugins?" and the issue was filed as a documentation task in the Backlog. tsc-p reads that array to activate its plugins, so it needs the fix regardless. |
 | `tsc/internal/tsoptions/tsconfigparsing_test.go` | Tests for the above |
 | `package.json` | Adds `tscp:*` scripts (build/package/test/publish, under `tsc-p/scripts/`); every existing script is untouched |
-| `.gitattributes` | `merge=ours` rules so the files tsc-p replaces wholesale (`README.md`, the identity docs below) always keep this fork's version across an upstream merge instead of conflicting. Only wholesale-replaced files get this rule: on a file tsc-p merely patches, `merge=ours` keeps the *whole* file and silently freezes every upstream change to it |
-| `Herebyfile.mjs` | One line: pins `typeScriptReleaseVersion` to the release tsc-p tracks (matching `version.go`), instead of upstream main's unset value. Merged normally; upstream's `main` never edits that line |
+| `.gitattributes` | `merge=ours` rules so the files tsc-p replaces wholesale (the identity docs below) always keep this fork's version across an upstream merge instead of conflicting. Only wholesale-replaced files get this rule: on a file tsc-p merely patches, `merge=ours` keeps the *whole* file and silently freezes every upstream change to it |
 
 **Project-identity docs** — replaced wholesale, all `merge=ours`, so upstream's
 edits to them never reach us and never conflict:
@@ -126,6 +127,7 @@ edits to them never reach us and never conflict:
 | File | Why |
 |---|---|
 | `README.md` | The fork readme |
+| `AGENTS.md` | This file. Upstream's is written for agents working on the compiler itself, and its conventions there (`hereby` tasks, baseline tests, `testing/synctest`) still apply to Go code here: read it with `git show upstream/main:AGENTS.md` |
 | `CONTRIBUTING.md` | Upstream's asks for a Microsoft CLA that does not apply here; ours routes changes to upstream vs here, which is the distinction that actually matters |
 | `SECURITY.md` | Upstream's routes vulnerability reports to MSRC, who do not maintain this software and cannot act on them — the one genuinely harmful file to leave in place |
 | `SUPPORT.md` | Upstream's points at Microsoft support channels |
@@ -206,9 +208,9 @@ rather than re-parsing the raw config, and extend them if a new need
 arises rather than duplicating parsing logic in a new plugin.
 
 This is deliberately **not** a generic third-party plugin system: no
-dynamic loading, no config-file plugin references. Upstream is building one of
-those (content mappers today, custom transformers on the 7.1 plan but not
-yet started); see
+dynamic loading, no config-file plugin references. Upstream's own extension
+point is content mappers (shipped in 7.1, preprocessing only); custom
+transformers are on no upstream plan. See
 [tsc-p/docs/UPSTREAM-API-OUTLOOK.md](tsc-p/docs/UPSTREAM-API-OUTLOOK.md) for
 what that changes and what it does not. Plugins are first-party
 Go packages compiled into the binary and wired up explicitly through
@@ -312,7 +314,7 @@ launcher `optionalDependencies`, `os`/`cpu` field validation), which
 should hold for *any* wasm target — the WASI fallback today, and a future
 `GOOS=js GOARCH=wasm` browser-playground target. It is **not** a stand-in
 for "is this specifically the `wasi` package": the WASI-specific branches
-in `package.mjs`/`verifyPackages.mjs`/`bintest.mjs` (copying
+in `package.mjs`/`verifyPackages.mjs`/`binTest.mjs` (copying
 `tsc-p/packages/tsc-p-wasi`'s own `bin`/`lib` layout, running via
 `lib/run.mjs`/`node:wasi`) stay keyed on `target.name === "wasi"`
 literally, because a second wasm target would need entirely different
@@ -333,11 +335,19 @@ The launcher's own `package.json` template deliberately carries **no**
 `optionalDependencies` — `package.mjs` reconstructs the full map at build
 time from `manifest.goTargets` filtered to `type === "native"` (`wasi` is
 never installed automatically). `getExePath.js` reads
-`optionalDependencies` off whatever `package.json` it finds at runtime (or
-an `overrides.package` object in tests) to know which platforms are
-supported; there is no committed file for its tests to cross-check against
-the manifest, by design — see `tsc-p/test/getExePath.test.mjs`'s
-`fakePackage()` helper.
+`optionalDependencies` off the launcher's own installed `package.json` to
+know which platforms are supported; there is no committed file for its
+tests to cross-check against the manifest, by design — the tests build
+real install layouts in a temporary directory instead (see
+`tsc-p/test/launcherLayout.mjs`).
+
+The launcher finds a platform package the way Node resolves one — walking
+up `node_modules` directories from its own real and symlinked locations,
+or through Yarn PnP — and on POSIX refuses a binary (or WASI runner)
+owned by a user other than root, the launcher's owner or the current
+user. These rules mirror upstream's own launcher
+(`packages/typescript/lib/getExePath.js`); keep them in step when
+upstream changes its copy. BUILDING.md has the details.
 
 Build/test/package commands are documented in
 [tsc-p/docs/BUILDING.md](tsc-p/docs/BUILDING.md); use `npm run
@@ -348,7 +358,9 @@ believing anything works.
 
 `npm run tscp:port -- --onto upstream/release-7.1` regenerates
 `release-candidate` from scratch: upstream's release line plus the tsc-p
-patch. The release lane is **derived, never maintained** — that is what stops
+patch. A stable release ports onto the release tag instead
+(`--onto v7.1.2 --lane release-7.1`; `--lane` names the lane when the ref
+is not the release branch itself). The release lane is **derived, never maintained** — that is what stops
 the two lanes from each needing their own upkeep.
 
 `portPatch.mjs` enforces the minimal-fork rule mechanically: the modified
@@ -358,28 +370,36 @@ deliberate act with a CI failure attached, not something that can drift in.
 Keep that list and the table above in sync.
 
 Two escape hatches exist for genuine divergence between upstream's lanes,
-both documented in `tsc-p/patches/release-7.1/README.md`:
+both described in UPSTREAM-SYNC.md's "The release lane" section, and both
+empty today:
 
-- **Exclusions** (`DEV_LANE_ONLY_FILES`, `LANE_EXCLUDES`) — patches upstream
-  owns on that lane. The `version.go` and `Herebyfile.mjs` pins only make
-  sense against a development line; a release lane already reports its own
-  version (`7.1.0-beta` on `release-7.1` today).
-- **Overlays** (`tsc-p/patches/<lane>/*.patch`) — for a change whose
-  `main`-lane diff cannot apply because the surrounding upstream code
-  differs. Note that *added* files can hit this too: they cannot conflict
-  textually, but they can fail to compile against a different lane's API.
+- **Exclusions** (`LANE_EXCLUDES` in `portPatch.mjs`) — modified files left
+  out of the main patch on a given lane.
+- **Overlays** (`tsc-p/patches/<lane>/*.patch`) — an excluded file's change
+  rewritten against that lane's own code, for a change whose `main`-lane
+  diff cannot apply there. Note that *added* files can need this too: they
+  cannot conflict textually, but they can fail to compile against a
+  different lane's API.
 
 Prefer fixing things so no overlay is needed; every overlay is the same
 change expressed twice, and both copies have to be kept honest.
 
+The reported TypeScript version is never pinned: `version.go` and
+`Herebyfile.mjs` are upstream's, untouched, so `dev` reports upstream
+`main`'s development version and the release lane reports its release
+branch's. Scripts read it via `getTypeScriptVersion()` in
+`tsc-p/scripts/lib.mjs`; never hard-code a TypeScript version.
+
 The release lane follows exactly one upstream release branch, set by
-`UPSTREAM_LANE` in `.github/workflows/tsc-p-release-candidate.yml`; today that
-is `release-7.1`. Upstream names one branch per minor (`release-7.0`,
+`upstream.releaseBranch` in `tsc-p/manifest.json` (read by the
+release-candidate workflow and the release watch); today that is
+`release-7.1`. Upstream names one branch per minor (`release-7.0`,
 `release-7.1`, ...), and its typed-path API differs between them, so `dev`'s
 plugin code compiles only against the newest. 7.0 is frozen: the last
 7.0-compatible tree is `dev` at `887f3a9abf4`, and nothing is ported to
-`release-7.0`. Moving to the next minor means changing `UPSTREAM_LANE`, the
-`LANE_EXCLUDES` key, and the overlay directory together.
+`release-7.0`. Moving to the next minor means changing
+`upstream.releaseBranch`, plus the `LANE_EXCLUDES` key and overlay directory
+if either is in use.
 
 ## Sibling packages (separate repositories)
 

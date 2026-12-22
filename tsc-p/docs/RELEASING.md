@@ -3,16 +3,18 @@
 ## Versioning policy
 
 tsc-p uses its own semantic versioning, independent of TypeScript's. The
-upstream TypeScript version is recorded separately in `tsc-p/manifest.json`
-and reported by `tsc-p --version` (which prints the upstream TypeScript
-version, unchanged). Policy:
+TypeScript version is upstream's own, read from
+`tsc/internal/core/version.go` in the tree being built: `tsc-p --version`
+prints it unchanged, and the release notes and smoke tests read the same
+file. The upstream commit (and tag, for a stable release) is recorded in
+`tsc-p/manifest.json`. Policy:
 
 - **minor** bump for a new upstream TypeScript release,
 - **patch** bump for tsc-p-only fixes,
 - **major** bump for breaking changes to tsc-p behaviour or packaging,
-- prereleases use `-rc.N` etc. and are published under the `next` dist-tag;
-  stable versions use `latest`. Root and platform packages always share the
-  same version and dist-tag.
+- prereleases carry a date-stamped suffix (see below) and are published
+  under the `next` dist-tag; stable versions use `latest`. Root and platform
+  packages always share the same version and dist-tag.
 
 **`.version` may only be a stable `X.Y.Z` when `upstream.tag` in the
 manifest is a real, resolvable tag** on `upstream.repository`. Whenever
@@ -46,7 +48,10 @@ an all-digit hex sha starting with `0` is invalid.
 | `release-candidate` (upstream release line) | the upstream tag | `X.Y.Z` | `latest` |
 
 Publishing is always manual: edit `tsc-p/manifest.json`, push a `vX.Y.Z` tag,
-and the release workflow does the rest. Nothing publishes on a schedule.
+and the release workflow does the rest. Nothing publishes on a schedule. A
+stable release starts with porting the patch onto upstream's release tag;
+[UPSTREAM-SYNC.md](UPSTREAM-SYNC.md#syncing-to-a-new-stable-release) has the
+steps up to the commit that gets tagged.
 
 A release tag `vX.Y.Z` must equal `tsc-p/manifest.json` `.version` exactly;
 the release workflow enforces this, along with strict semver validation and
@@ -54,12 +59,13 @@ a check that the recorded upstream commit is an ancestor of the release.
 
 ## Cutting a release
 
-1. Ensure `dev` is green in CI and `tsc-p/manifest.json` carries the
-   intended `version`.
+1. Check out the commit being released: `dev` for an edge release (green in
+   CI), or the prepared `release-candidate` commit for a stable one. Its
+   `tsc-p/manifest.json` must carry the intended `version`.
 2. Rehearse locally: `npm run tscp:release:dry-run`.
 3. Optionally rehearse in CI: run the **tsc-p release** workflow via
-   *Run workflow* (workflow_dispatch) — identical pipeline, publishes
-   nothing.
+   *Run workflow* (workflow_dispatch) on a pushed branch holding that commit
+   — identical pipeline, publishes nothing.
 4. Tag and push (tags are protected; only maintainers can push them):
 
    ```sh
@@ -89,8 +95,8 @@ release.
 
 ### Native runners
 
-Runner labels per target live in the manifest (`ciRunner`). If GitHub
-retires a label, update the manifest. A target with no working native
+Runner labels per target live in the manifest (`ghActionRunner` on each
+`platforms` entry). If GitHub retires a label, update the manifest. A target with no working native
 runner is still cross-compiled and released, but must be called out in the
 release notes as not executed in CI.
 

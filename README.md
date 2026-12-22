@@ -1,20 +1,21 @@
 # tsc-p
 
 > **tsc-p is an unofficial downstream fork of
-> [microsoft/typescript-go](https://github.com/microsoft/typescript-go).
+> [microsoft/TypeScript](https://github.com/microsoft/TypeScript)'s native
+> compiler (`tsc/`, formerly microsoft/typescript-go).
 > It is not affiliated with, maintained by, or endorsed by Microsoft.**
 
-tsc-p is a native TypeScript compiler based on TypeScript 7 (TypeScript-Go)
-with one addition: a small, compiled-in hook in the emit pipeline that lets
+tsc-p is a native TypeScript compiler based on TypeScript 7 with one
+addition: a small, compiled-in hook in the emit pipeline that lets
 first-party plugins transform the AST during emit, without depending on
 `ttsc` or emit patching.
 
 ## Status
 
-- Two emit plugins are available, both opt-in via a tsconfig plugins entry
-  (see below): **path rewriting** and **bouncer**. With neither configured
-  — the default — compiler output is byte-identical to the pinned
-  upstream release.
+- Five plugins are available, each opt-in via a tsconfig plugins entry
+  (see below): **path rewriting**, **bouncer**, **pure**, **paris** and
+  **graph**. With none configured — the default — compiler output is
+  byte-identical to the upstream commit tsc-p is built from.
 - npm packaging (a `tsc-p` launcher package plus per-platform native
   packages) is under development.
 
@@ -82,11 +83,25 @@ output) and after declaration generation.
 This includes specifiers the compiler synthesises rather than reads from
 source — for example the automatic JSX runtime import generated from a
 relative `jsxImportSource` (`"./shim"` → `import { jsx } from
-"./shim/jsx-runtime"`). Such a specifier never appears as a written
-import/export anywhere in the project, so it doesn't reach the normal
-resolution cache; the plugin falls back to a fresh, on-demand resolution
-for exactly this case, so it still gets rewritten to a real relative path
-with the correct extension (`"./shim/jsx-runtime/index.js"`).
+"./shim/jsx-runtime"`). The compiler resolves that import while loading
+the program, so it is rewritten like a written one
+(`"./shim/jsx-runtime/index.js"`).
+
+The extension is always the one the compiler emits: under
+`"jsx": "preserve"`, an import of a `.tsx` or `.jsx` file gets `.jsx`.
+
+Some specifiers are left exactly as written, aliases included, because
+there is no emitted JavaScript file for them to point at:
+
+- source-phase imports (`import source mod from "…"`,
+  `import.source("…")`), which load a module's source, such as a
+  WebAssembly module, rather than its exports. The compiler never
+  resolves them.
+- imports of a non-code file typed by an `allowArbitraryExtensions`
+  declaration (`styles.d.css.ts` for `./styles.css`), which the compiler
+  does not emit, and of a file handled by a content mapper (TypeScript
+  7.1's preprocessors for formats such as `.vue`), whose output the
+  mapper controls.
 
 ## Bouncer
 
@@ -291,8 +306,10 @@ this for you.
 ## Tree-shakability annotations: @conmoong/pure
 
 Bundlers can only drop an unused top-level initialiser if it is marked
-side-effect free — the `/*#__PURE__*/` convention that plain `tsc` has
-never emitted (microsoft/TypeScript#13721, open since 2017). With a
+side-effect free with the `/*#__PURE__*/` convention. TypeScript has no
+option to add these marks, and writing them by hand is not enough: in
+CommonJS output an exported initialiser (`export const x = f()`) becomes
+`exports.x = f()`, and a hand-written mark is lost. With a
 `{"name": "@conmoong/pure"}` entry in `compilerOptions.plugins`, a `@pure`
 JSDoc tag on a top-level variable statement annotates every call and `new`
 expression its initialisers evaluate at module load:
@@ -445,7 +462,9 @@ A `"module"` pattern uses tsconfig `"paths"`'s single-`*` wildcard syntax;
 else (e.g. `"@babel/*"`) matches a *resolved* package name — so
 `"@babel/*"` catches a deep import like `@babel/core/lib/foo` too. The
 most-specific pattern wins; entries sharing the exact same pattern merge,
-later fields overriding earlier ones. `unused` deliberately does not try
+later fields overriding earlier ones. A source-phase import
+(`import source mod from "wasm-pkg"`) counts as a use of the package it
+names, even though the compiler never resolves it. `unused` deliberately does not try
 to infer a package's public entry point(s) from `package.json`
 `main`/`exports` (those point at compiled output paths, not the source
 files the graph tracks, and reverse-mapping that reliably would be
@@ -493,13 +512,23 @@ is speed: WebAssembly instantiation and interpretation is measurably
 slower to start and run than a native binary, so prefer a native platform
 package whenever one exists.
 
-## Pinned upstream release
+It does not run on Windows, where Node's WASI implementation has
+unresolved directory-listing bugs; Windows on arm64 and x64 has native
+packages.
+
+TypeScript 7.1 also publishes an experimental WebAssembly build,
+`@typescript/typescript-wasip1-wasm`. It is upstream's compiler without
+tsc-p's plugins, built for embedding in other hosts, and upstream's `tsc`
+command never falls back to it, so it does not replace this package.
+
+## Upstream base
 
 | | |
 |---|---|
-| TypeScript version | 7.1.0 (the reported version; upstream's 7.1 is at beta) |
+| TypeScript version | upstream's own, unpinned: `7.2.0-dev` on `dev` (upstream `main`); the release lane reports its release branch's version (`7.1.1-rc`) |
 | Upstream tag | none yet — tracking a commit on `microsoft/TypeScript`'s `main` (see [RELEASING.md](tsc-p/docs/RELEASING.md)'s versioning policy) |
-| Upstream commit | `6bdcb54d23f41bc7098c1f3488ac599c75b852ca` |
+| Upstream commit | `9cb19ed126c7a88004cb64ef52b2ecbf26f56b42` |
+| Release lane | `release-7.1` |
 | Go toolchain | 1.27 (from `tsc/go.mod`) |
 
 ## Building from source
@@ -529,8 +558,6 @@ The fork is minimal by construction. The only upstream files modified are:
 - `tsc/internal/compiler/emitHost.go` — forwards optional emit plugins from
   the compiler host, applies the tsconfig-configured tsc-p defaults, and
   exposes a resolution-cache lookup for plugins
-- `tsc/internal/core/version.go` — pins the reported compiler version to
-  the release tsc-p tracks
 - `tsc/internal/execute/tsc/emit.go` — the exit status counts only
   error-category diagnostics, so a plugin warning reports without failing
   the build (upstream has no warning-category messages, so its behaviour
@@ -538,18 +565,16 @@ The fork is minimal by construction. The only upstream files modified are:
 - `tsc/internal/tsoptions/tsconfigparsing.go` (and its test file) —
   inherits `compilerOptions.plugins` entries, options included, across
   `extends`; upstream keeps only plugin names
-  ([#63975](https://github.com/microsoft/TypeScript/issues/63975), declined)
+  ([#63975](https://github.com/microsoft/TypeScript/issues/63975): upstream
+  does not support plugins at all)
 - `package.json` — adds `tscp:*` scripts (build/package/test/publish);
   every existing script is untouched
-- `Herebyfile.mjs` — one line: pins `typeScriptReleaseVersion` to the
-  release tsc-p tracks, so upstream's own build tasks report the same
-  version as the binary
 - `.gitattributes` — `merge=ours` rules that keep this README and the
   project-identity docs in place across upstream merges
-- `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `SUPPORT.md`,
-  `CODE_OF_CONDUCT.md` — replaced wholesale: upstream's versions route
-  contributions, vulnerability reports and support to Microsoft, which
-  does not maintain this fork
+- `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`,
+  `SUPPORT.md`, `CODE_OF_CONDUCT.md` — replaced wholesale: upstream's
+  versions describe and route contributions, vulnerability reports and
+  support to Microsoft's project, which does not maintain this fork
 
 `LICENSE.txt` and `NOTICE.txt` are never modified.
 
@@ -579,7 +604,8 @@ that are not ancestors of `main`, so they cannot be merged. A release
 candidate is instead regenerated from scratch by porting the patch onto
 the release branch (`npm run tscp:port -- --onto upstream/release-7.1`),
 which a daily workflow does automatically; a weekly workflow opens an
-issue when a new upstream stable release appears. Full procedures:
+issue when a new upstream stable release appears, and the stable release
+is ported onto its tag the same way. Full procedures:
 
 - [tsc-p/docs/UPSTREAM-SYNC.md](tsc-p/docs/UPSTREAM-SYNC.md) — branch
   model, sync steps, automation
@@ -590,8 +616,8 @@ issue when a new upstream stable release appears. Full procedures:
 
 ## Licence
 
-TypeScript-Go is licensed under the Apache License 2.0. This fork retains
-the upstream [LICENSE](LICENSE) and [NOTICE.txt](NOTICE.txt) unchanged, and
+TypeScript is licensed under the Apache License 2.0. This fork retains
+the upstream [LICENSE.txt](LICENSE.txt) and [NOTICE.txt](NOTICE.txt) unchanged, and
 all third-party notices are preserved. tsc-p's modifications are provided
 under the same licence. TypeScript and the TypeScript logo are trademarks
 of Microsoft; their use here is only to describe compatibility and origin,

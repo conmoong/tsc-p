@@ -1,7 +1,7 @@
 # Building and testing tsc-p
 
 All commands run from the repository root. Prerequisites for maintainers:
-Go 1.26+ (the exact version is pinned by `go.mod`) and Node 20.19+. End
+Go 1.27+ (the exact version is pinned by `go.mod`) and Node 20.19+. End
 users of the npm packages need neither.
 
 ## Everyday commands
@@ -31,7 +31,7 @@ standard libraries under `tsc/internal/bundled/libs/` are embedded via
 
 ```
 tsc-p/
-    manifest.json         single source of truth: version, upstream pin, targets, wasi target, npm names
+    manifest.json         single source of truth: version, upstream pin and release lane, targets
     packages/tsc-p/        the published tsc-p launcher package (bin + lib)
     packages/tsc-p-wasi/   the published @conmoong/tsc-p-wasi fallback package template (bin + lib)
     scripts/               plain-Node build/package/verify/smoke/publish scripts
@@ -43,13 +43,24 @@ built/tscp/                build outputs (never committed)
 
 ## How the npm distribution works
 
-The root package `tsc-p` contains no binaries. It lists one package per
-platform under `optionalDependencies` with **exact** versions; npm installs
-only the one whose `platform`/`arch` fields match. The launcher (`bin/tsc-p`)
-resolves that package through Node module resolution (including Yarn
-Plug'n'Play), finds `tsc-p[.exe]` at that package's own root, and executes
-it with all arguments, inheriting stdio and propagating the exit status
-(via `process.execve` where available, `execFileSync` otherwise).
+The root package `@conmoong/tsc-p` contains no binaries. It lists one
+package per platform under `optionalDependencies` with **exact** versions;
+npm installs only the one whose `os`/`cpu` fields match. The launcher
+(`bin/tsc-p`) finds that package in the `node_modules` directories above
+itself (through Yarn Plug'n'Play's resolution when that is active), takes
+`tsc-p-<platform>-<arch>[.exe]` from the package's root, and executes it
+with all arguments, inheriting the environment and stdio and propagating
+the exit status (via `process.execve` where available, `execFileSync`
+otherwise).
+
+The lookup (`lib/findPackage.js`) follows the upstream `typescript`
+launcher's rules, so it cannot be steered to a package another user
+planted: on Windows it never consults a `node_modules` directly under a
+drive or share root (`C:\node_modules`, which any user can create) unless
+the launcher itself is installed there, and on POSIX it refuses to execute
+or import a file unless root, the owner of the launcher's `package.json`, or
+the current user owns it and every directory between it and the
+launcher.
 
 Each platform package also declares its own uniquely-named bin entry
 (`tsc-p-<platform>-<arch>`, e.g. `tsc-p-darwin-arm64`) pointing at that same root
@@ -72,16 +83,30 @@ native target, `getExePath.js` throws a distinguishable
 `UnsupportedPlatformError`; `main.js` catches specifically that (never any
 other `getExePath` failure — a missing platform package on a *supported*
 platform is a real installation problem, not something to paper over) and
-tries to resolve `@conmoong/tsc-p-wasi` via the same module-resolution
-mechanism. If found, it runs the `.wasm` binary in-process via Node's
-built-in `node:wasi` (`getWasiFallback.js` + the WASI package's own
-`lib/run.mjs`) — no external WASI runtime needed. `preopens: {"/": "/"}`
-mirrors the host filesystem, matching a native binary's own access.
+looks for `@conmoong/tsc-p-wasi` exactly as it looks for a platform
+package, ownership check included, before importing any of its code. If
+found, it runs the `.wasm` binary in-process via Node's built-in
+`node:wasi` (`getWasiFallback.js` + the WASI package's own `lib/run.mjs`) —
+no external WASI runtime needed. `preopens: {"/": "/"}` mirrors the host
+filesystem, matching a native binary's own access. Windows is excluded:
+every Windows target tsc-p supports has a native package, and Node's WASI
+implementation cannot list directories there (see `lib/run.mjs`).
+
+Upstream builds TypeScript for `wasip1` too, as the experimental
+`@typescript/typescript-wasip1-wasm` package in 7.1. That build embeds the
+compiler in a host — browsers, VS Code for the web, the `typescript/wasm`
+API entry point — or runs under a standalone WASI runtime; upstream's
+`tsc` launcher never falls back to it. It is also upstream's compiler, with
+none of tsc-p's plugins, so it cannot stand in for `@conmoong/tsc-p-wasi`.
+What tsc-p gains from it is upstream maintaining the `wasip1` port of the
+compiler sources (`tsc/cmd/tsc/platform_wasip1.go`,
+`tsc/internal/vfs/osvfs/ospath_wasip1.go`), which tsc-p's own build
+compiles.
 
 One non-obvious fix worth knowing before touching this: WASI preview1 has
-no real `getcwd()` syscall, so Go's `wasip1` runtime resolves relative
-paths against the `PWD` environment variable it's handed, not any actual
-syscall. A parent process that sets a child's working directory via an
+no real `getcwd()` syscall, so the compiler's `wasip1` build takes its
+working directory from the `PWD` environment variable it's handed
+(`tsc/cmd/tsc/platform_wasip1.go`), not from any actual syscall. A parent process that sets a child's working directory via an
 API (e.g. Node's `child_process` `cwd` option) changes the real OS-level
 cwd but does **not** update an already-inherited `PWD` string — so
 `lib/run.mjs` explicitly overrides `PWD: process.cwd()` rather than
@@ -96,9 +121,11 @@ a real shell that just `cd`-ed.
   before module lowering, declaration after declaration generation),
   source-map/comment preservation, plugin composition, and byte-parity
   with upstream when no plugin is registered.
-- Launcher tests cover platform mapping for every supported pair,
-  unsupported-platform and missing-package errors, argument fidelity
-  (including spaces), exit-code propagation and stdio inheritance.
+- Launcher tests cover platform mapping, unsupported-platform and
+  missing-package errors, the package lookup (npm and pnpm install
+  layouts, a Windows drive root, Yarn Plug'n'Play) and its ownership
+  checks, argument fidelity (including spaces), exit-code propagation, and
+  environment and stdio inheritance.
 - `verify-packages` checks versions, `optionalDependencies`, `os`/`cpu`,
   and full tarball contents against an allowlist.
 - `smoke` and `bintest` compile and execute real fixtures; nothing is

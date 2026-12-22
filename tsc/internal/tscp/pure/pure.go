@@ -2,8 +2,11 @@
 // annotator. A `@pure` JSDoc tag on a top-level variable statement makes
 // every call and `new` expression evaluated by its initialisers carry a
 // /*#__PURE__*/ annotation in the emitted JavaScript, telling bundlers and
-// minifiers the initialiser may be dropped when its result is unused —
-// the still-open microsoft/TypeScript#13721, as an explicit per-statement
+// minifiers the initialiser may be dropped when its result is unused. The
+// compiler has no option for this, and a hand-written annotation does not
+// survive CommonJS lowering of an exported initialiser (`exports.x = f()`
+// loses it); this plugin's annotations do, because they are attached to
+// the call nodes before module lowering. It is an explicit per-statement
 // marker rather than a global heuristic.
 //
 //	/** @pure */

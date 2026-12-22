@@ -1,15 +1,20 @@
 # @conmoong/tsc-p-wasi
 
 > **tsc-p is an unofficial downstream fork of
-> [microsoft/typescript-go](https://github.com/microsoft/typescript-go)
-> (TypeScript 7). It is not affiliated with, maintained by, or endorsed by
-> Microsoft.**
+> [microsoft/TypeScript](https://github.com/microsoft/TypeScript)'s native
+> compiler (TypeScript 7). It is not affiliated with, maintained by, or
+> endorsed by Microsoft.**
 
 The universal fallback for platforms tsc-p's native binaries don't cover
-(macOS, Linux and Windows on arm64/x64). This package runs tsc-p as a
-WebAssembly module (`wasip1`/`wasm`) via Node's built-in `node:wasi` —
-**no separate WASI runtime (wasmtime, wasmer, ...) needs to be
-installed**, only the same Node you already need to run `npx`.
+(macOS, Linux and Windows on arm64/x64). This package runs tsc-p, plugins
+included, as a WebAssembly module (`wasip1`/`wasm`) via Node's built-in
+`node:wasi` — **no separate WASI runtime (wasmtime, wasmer, ...) needs to
+be installed**, only the same Node you already need to run `npx`.
+
+It does not run on Windows, where Node's WASI implementation has unresolved
+directory-listing bugs. TypeScript's own `@typescript/typescript-wasip1-wasm`
+package is a different thing: upstream's compiler without tsc-p's plugins,
+built for embedding in other tools.
 
 ## Installation
 

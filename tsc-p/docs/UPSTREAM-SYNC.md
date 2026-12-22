@@ -16,17 +16,19 @@ amount of merging `main` will ever reach one. The two lanes follow directly
 from that topology.
 
 tsc-p's release lane follows one upstream release branch, `release-7.1`
-(`UPSTREAM_LANE` in `tsc-p-release-candidate.yml`). Upstream's internal APIs
-differ between minors, and `dev`'s plugin code compiles only against the
-newest, so older minors are frozen rather than maintained: the last
-7.0-compatible tree is `dev` at `887f3a9abf4`, and nothing is ported to
-`release-7.0`.
+(`upstream.releaseBranch` in `tsc-p/manifest.json`, which the
+release-candidate workflow and the release watch both read). Upstream's
+internal APIs differ between minors, and `dev`'s plugin code compiles only
+against the newest, so older minors are frozen rather than maintained: the
+last 7.0-compatible tree is `dev` at `887f3a9abf4`, and nothing is ported to
+`release-7.0`. Moving to the next minor means changing `upstream.releaseBranch`
+once its release branch exists.
 
 | Branch | Role |
 |---|---|
 | `dev` | **The default branch.** Upstream `main` + the tsc-p patch. All work happens here. Ships `-edge` prereleases under the npm `next` dist-tag. |
 | `sync/upstream-main` | Disposable. CI-merged upstream `main`, the head of the nightly sync PR. Force-pushed nightly. |
-| `release-candidate` | Disposable. Upstream's release lane + the tsc-p patch, **regenerated** by `portPatch.mjs`. Stable releases are cut from here. Never commit to it — it is force-rebuilt on every port. |
+| `release-candidate` | Disposable. Upstream's release lane + the tsc-p patch, **regenerated** by `portPatch.mjs`. Stable releases are cut from here. Never commit fixes to it — it is force-rebuilt on every port. |
 
 There is deliberately no pristine `main` mirror: nothing in the tooling needs
 one (everything reads `upstream/*` remote-tracking refs directly), and a stale
@@ -60,6 +62,14 @@ Run it any time, not just at release:
 npm run tscp:check:policy
 ```
 
+The TypeScript version tsc-p reports (`tsc-p --version`) is never pinned: it
+is upstream's own, from `tsc/internal/core/version.go` in the tree being
+built. `dev` reports upstream `main`'s development version (`7.2.0-dev`), and
+the release lane reports its release branch's (`7.1.1-rc`, then the stable
+version). The smoke tests and release notes read it from the same file. A
+pin would conflict with upstream on every version bump and misreport
+whichever lane it was not written for.
+
 ## Syncing to a new stable release
 
 Triggered by the weekly watch workflow opening an "Upstream TypeScript
@@ -70,12 +80,16 @@ the stable release is cut from the release lane:
 git config merge.ours.driver true          # one-time per clone
 git remote add upstream https://github.com/microsoft/TypeScript  # one-time
 git fetch --no-tags upstream release-X.Y main
+git fetch --no-tags upstream tag vX.Y.Z
 
-npm run tscp:port -- --onto upstream/release-X.Y --from dev
+npm run tscp:port -- --onto vX.Y.Z --lane release-X.Y --from dev
 ```
 
-The port leaves you on `release-candidate` (the daily workflow does the same
-thing). `git checkout dev` afterwards.
+Porting onto the tag, rather than the branch, pins the release to exactly
+that upstream release even if the branch has moved on since; `--lane` names
+the release branch so the lane's exclusions and overlays still apply. The
+port records the tag in `upstream.tag` (only a stable `vX.Y.Z` tag counts)
+and leaves you on `release-candidate`. `git checkout dev` afterwards.
 
 Then:
 
@@ -91,12 +105,14 @@ Then:
 4. Re-run the byte-parity check against a pristine binary built from the
    bare upstream ref (the nightly canary does the same automatically
    against upstream main).
-5. Set `version` in the candidate's manifest per the policy above. The port
-   stamps `upstream.tag` and `upstream.commit` itself, so a real tag now
-   requires dropping the prerelease suffix.
-6. Release per [RELEASING.md](RELEASING.md). On `dev`, bump
-   `typescriptVersion`, the `version.go` and `Herebyfile.mjs` pins, and
-   `goVersion` if `tsc/go.mod` changed, when `main` moves to the next minor.
+5. Set `version` in the candidate's manifest per the policy above and
+   commit it on the candidate: that commit is the release. The port stamps
+   `upstream.tag` and `upstream.commit` itself, so a real tag now requires
+   dropping the prerelease suffix.
+6. Release per [RELEASING.md](RELEASING.md) by tagging that commit with
+   tsc-p's own version and pushing only the tag. The tag keeps the commit
+   alive after `release-candidate` is next regenerated, so the branch itself
+   need not be pushed. On `dev`, update `goVersion` if `tsc/go.mod` changed.
 
 Upstream's API and extensibility direction — and what it means for this fork —
 is tracked separately in
@@ -120,18 +136,19 @@ through a pull request you merge.
 - **Release candidate** (`tsc-p-release-candidate.yml`, daily ~02:00 AEST):
   regenerates `release-candidate` as upstream's release lane + the tsc-p
   patch, then builds and tests it. Skips silently when neither input moved —
-  it compares the current `upstream/release-7.1` and `dev` SHAs against the
-  `Upstream-Sha:`/`Dev-Sha:` trailers recorded in the previous candidate's own
-  commit message, so there is no external state to keep. Reports via an issue
-  labelled `release-candidate` when the port stops applying.
+  it compares the current `upstream/<releaseBranch>` and `dev` SHAs against
+  the `Upstream-Sha:`/`Dev-Sha:` trailers recorded in the previous
+  candidate's own commit message, so there is no external state to keep.
+  Reports via an issue labelled `release-candidate` when the port stops
+  applying or the candidate stops building. It does not check the release
+  policy: the candidate carries `dev`'s prerelease version until a release
+  author sets the stable one, so the release workflow enforces it instead.
 - **Upstream release watch** (`tsc-p-upstream-release-watch.yml`, Monday
-  morning AEST): compares the newest upstream `v*` stable tag with the
-  manifest's `typescriptVersion` and opens one issue labelled
-  `upstream-release` when that tag is the pinned version or newer, and is not
-  already recorded in `upstream.tag`. A pinned version counts because `dev`
-  pins the version it is heading for (7.1.0 while 7.1 is in prerelease).
-  There is one issue per release, ever: a closed one is not reopened. A new
-  tag is what makes a *stable* tsc-p release possible at all.
+  morning AEST): opens one issue labelled `upstream-release` for the newest
+  upstream stable `vX.Y.Z` tag once it belongs to the release lane's minor
+  (`v7.1.x` for `release-7.1`) or a later one. There is one issue per
+  release, ever: a closed one is not reopened. A new tag is what makes a
+  *stable* tsc-p release possible at all.
 
 ### `TSCP_SYNC_TOKEN`
 
@@ -178,18 +195,17 @@ loudly rather than silently growing the fork.
 
 Two mechanisms handle genuine divergence between lanes:
 
-- **Exclusions** — for patches upstream owns on that lane. The `version.go`
-  and `Herebyfile.mjs` pins exist only because `dev` tracks a development
-  line; a release lane already reports its own version (`7.1.0-beta` on
-  `release-7.1` today), so porting them would fight upstream. Excluded
-  automatically for non-`main` targets.
+- **Exclusions** — `LANE_EXCLUDES` in `portPatch.mjs`, keyed by lane: modified
+  files left out of the main patch on that lane.
 - **Overlays** — `tsc-p/patches/<lane>/*.patch`, applied after the main patch,
-  for a change whose `main`-lane diff cannot apply because the surrounding
-  upstream code differs. The file is excluded from the main patch for that
-  lane (`LANE_EXCLUDES` in `portPatch.mjs`) and supplied here instead. Each
-  overlay records why it exists and when it can be deleted; keep the
-  directory as empty as possible, since every entry means the same change is
-  expressed twice.
+  supplying an excluded file's change written against that lane's own
+  context, for a change whose `main`-lane diff cannot apply because the
+  surrounding upstream code differs. A README there records why each exists
+  and when it can be deleted.
+
+Both are empty today: the patch applies to `release-7.1` as it is. Keep them
+that way whenever possible, since every overlay is the same change expressed
+twice and both copies have to be kept honest.
 
 The ported manifest gets `upstream.tag` and `upstream.commit` stamped
 automatically — they describe the ref being ported onto, and left alone would
@@ -219,13 +235,10 @@ its own. When it reports a new conflict:
      comment. Nothing of upstream's version survives in such a file, so
      keeping ours loses nothing. Verify with the reproduction steps above
      before committing.
-   - **In a file tsc-p only patches** (`Herebyfile.mjs`'s one-line pin,
-     `tsconfigparsing.go`, ...): resolve it by hand. Never add `merge=ours`
-     here. It keeps the *whole* file, which silently drops every later
-     upstream change to it, not just the conflicting hunk. A frozen
-     Herebyfile, for example, keeps importing packages that upstream's
-     (normally merged) `package.json` has since dropped, and every `hereby`
-     task then fails to load.
+   - **In a file tsc-p only patches** (`package.json`, `tsconfigparsing.go`,
+     ...): resolve it by hand. Never add `merge=ours` here. It keeps the
+     *whole* file, which silently drops every later upstream change to it,
+     not just the conflicting hunk.
    - **Real conflict in code tsc-p patches** (`tsc/internal/compiler/emitter.go`,
      `emitHost.go`, `tsconfigparsing.go`, or a compile break in
      `tsc/internal/tscp/` from an upstream API change) — this is the canary doing its
