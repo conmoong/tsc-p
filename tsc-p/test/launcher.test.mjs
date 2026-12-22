@@ -33,8 +33,8 @@ describe("launcher execution", function () {
 
     /**
      * Runs bin/tsc-p with TSC_P_EXE=node and a recorder script as the first
-     * argument. The recorder writes its argv to a file and exits with the
-     * requested code.
+     * argument. The recorder writes its argv and the TSCP_ENV_PROBE variable
+     * to a file and exits with the requested code.
      */
     function runLauncher(userArgs, { exitCode = 0 } = {}) {
         const dir = tempDir();
@@ -42,18 +42,18 @@ describe("launcher execution", function () {
         const recorder = path.join(dir, "recorder.mjs");
         fs.writeFileSync(recorder, [
             `import fs from "node:fs";`,
-            `fs.writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify(process.argv.slice(2)));`,
+            `fs.writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify({ argv: process.argv.slice(2), probe: process.env.TSCP_ENV_PROBE }));`,
             `console.log("recorder-stdout");`,
             `console.error("recorder-stderr");`,
             `process.exit(${exitCode});`,
         ].join("\n"));
 
         const result = spawnSync(process.execPath, [launcherBin, recorder, ...userArgs], {
-            env: { ...process.env, TSC_P_EXE: process.execPath },
+            env: { ...process.env, TSC_P_EXE: process.execPath, TSCP_ENV_PROBE: "inherited" },
             encoding: "utf8",
         });
-        const recorded = fs.existsSync(argvFile) ? JSON.parse(fs.readFileSync(argvFile, "utf8")) : null;
-        return { result, recorded };
+        const { argv: recorded, probe } = fs.existsSync(argvFile) ? JSON.parse(fs.readFileSync(argvFile, "utf8")) : {};
+        return { result, recorded, probe };
     }
 
     it("passes every argument exactly once and unchanged", () => {
@@ -67,6 +67,13 @@ describe("launcher execution", function () {
         const args = ["path with spaces/tsconfig.json", "--outDir", "out dir/sub", "a=$b;c&d", "ünïcode"];
         const { recorded } = runLauncher(args);
         expect(recorded).to.deep.equal(args);
+    });
+
+    it("passes its environment on to the program", () => {
+        // process.execve drops the environment on some Node releases unless
+        // it is passed explicitly; see main.js.
+        const { probe } = runLauncher([]);
+        expect(probe).to.equal("inherited");
     });
 
     it("propagates the child exit code", () => {

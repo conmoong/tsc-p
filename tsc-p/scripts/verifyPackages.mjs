@@ -78,7 +78,7 @@ else {
     }    
 
     const entries = tarballEntries(rootPack.filename);
-    for (const required of ["package.json", "README.md", "LICENSE", "NOTICE.txt", "bin/tsc-p", "lib/main.js", "lib/getExePath.js", "lib/getWasiFallback.js"]) {
+    for (const required of ["package.json", "README.md", "LICENSE", "NOTICE.txt", "bin/tsc-p", "lib/main.js", "lib/getExePath.js", "lib/getWasiFallback.js", "lib/findPackage.js"]) {
         if (!entries.includes(required)) {
             problem(`root tarball missing ${required}`);
         }
