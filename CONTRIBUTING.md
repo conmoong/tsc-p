@@ -34,9 +34,10 @@ enforced: `tsc-p/scripts/portPatch.mjs` fails if it changes. A change that
 requires touching another upstream file is very likely the wrong design. See
 [AGENTS.md](AGENTS.md) for the full list and the reasoning.
 
-Adding new *files* under `tsc/internal/tscp/` is fine — new files never
-conflict on an upstream merge. Editing existing upstream files is what is
-restricted.
+Adding new *files* is fine, under `tsc/internal/tscp/` or as a `tscp_*.go`
+file beside the upstream code it extends: new files never conflict on an
+upstream merge. Editing existing upstream files is what is restricted, and
+where an edit is unavoidable it is a single line that calls into such a file.
 
 ## Building and testing
 
@@ -44,7 +45,7 @@ Requires Go 1.26+ and Node 20.19+.
 
 ```sh
 npm run tscp:build          # cross-compile every target
-npm run tscp:test:go        # Go suites (plugins + compiler)
+npm run tscp:test:go        # Go suites (plugins, compiler, execute, tsoptions)
 npm run tscp:test:launcher  # launcher tests
 npm run tscp:release:dry-run  # the whole pipeline, end to end
 ```

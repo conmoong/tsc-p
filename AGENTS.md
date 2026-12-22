@@ -113,13 +113,45 @@ docs are `merge=ours`, replaced wholesale, and never conflict.
 
 | File | What changed |
 |---|---|
-| `tsc/internal/compiler/emitter.go` | Two emit-plugin hook points (marked `tsc-p modification`) |
-| `tsc/internal/compiler/emitHost.go` | Forwards plugins from the compiler host, applies the tsconfig-configured defaults, and exposes a resolution-cache lookup for plugins (marked `tsc-p modification`) |
-| `tsc/internal/execute/tsc/emit.go` | The exit status counts only error-category diagnostics, matching upstream's own error summary rather than counting every diagnostic. Upstream has no warning-category messages, so its behaviour is unchanged; tsc-p's plugins rely on it to report warnings (a `graph` rule at `"warning"`, a deprecated plugin name) without failing a build. Covers `tsc -b` too, which derives project status from the same result |
-| `tsc/internal/tsoptions/tsconfigparsing.go` | Inherits `compilerOptions.plugins` — names *and* options — across `extends`, in the raw config tsc-p's plugins read. Upstream's typed merge carries at most plugin names: `CompilerOptions.Plugins` keeps nothing else of an entry, and is retained only so tools can report that native TypeScript ignores plugins. **Permanent:** reported upstream as [#63975](https://github.com/microsoft/TypeScript/issues/63975), where the only maintainer reply was "We don't even support plugins?" and the issue was filed as a documentation task in the Backlog. tsc-p reads that array to activate its plugins, so it needs the fix regardless. |
-| `tsc/internal/tsoptions/tsconfigparsing_test.go` | Tests for the above |
+| `tsc/internal/compiler/emitter.go` | Three one-line emit-plugin hook calls (marked `tsc-p modification`): script emit before module lowering, declaration emit before printing, and draining plugin diagnostics into the emit result. Their bodies are in `tsc/internal/compiler/tscp_emitter.go` |
+| `tsc/internal/execute/tsc/emit.go` | The exit status counts only error-category diagnostics, matching upstream's own error summary rather than counting every diagnostic (two changed lines that call `hasErrorDiagnostics`, in `tscp_status.go`). Upstream has no warning-category messages, so its behaviour is unchanged; tsc-p's plugins rely on it to report warnings (a `graph` rule at `"warning"`, a deprecated plugin name) without failing a build. Covers `tsc -b` too, which derives project status from the same result |
+| `tsc/internal/tsoptions/tsconfigparsing.go` | Inherits `compilerOptions.plugins` — names *and* options — across `extends`, in the raw config tsc-p's plugins read (one local variable and two calls into `tscp_plugins.go`, which holds the logic). Upstream's typed merge carries at most plugin names: `CompilerOptions.Plugins` keeps nothing else of an entry, and is retained only so tools can report that native TypeScript ignores plugins. **Permanent:** reported upstream as [#63975](https://github.com/microsoft/TypeScript/issues/63975), where the only maintainer reply was "We don't even support plugins?" and the issue was filed as a documentation task in the Backlog. tsc-p reads that array to activate its plugins, so it needs the fix regardless. |
 | `package.json` | Adds `tscp:*` scripts (build/package/test/publish, under `tsc-p/scripts/`); every existing script is untouched |
-| `.gitattributes` | `merge=ours` rules so the files tsc-p replaces wholesale (the identity docs below) always keep this fork's version across an upstream merge instead of conflicting. Only wholesale-replaced files get this rule: on a file tsc-p merely patches, `merge=ours` keeps the *whole* file and silently freezes every upstream change to it |
+| `.gitattributes` | `merge=ours` rules so the files tsc-p replaces wholesale (the identity docs below) always keep this fork's version across an upstream merge instead of conflicting. The block sits at the top of the file, because upstream edits the end of it. Only wholesale-replaced files get this rule: on a file tsc-p merely patches, `merge=ours` keeps the *whole* file and silently freezes every upstream change to it |
+
+The code behind those lines lives in new files beside the upstream code it
+extends, which never conflict on a merge: in `tsc/internal/compiler/`,
+`tscp_emitter.go` (the hook bodies) and `tscp_emithost.go` (the two methods
+tsc-p adds to `emitHost`: it forwards the plugins from the compiler host and
+applies the tsconfig-configured defaults, and it exposes a resolution-cache
+lookup for plugins); `tsc/internal/execute/tsc/tscp_status.go`;
+`tsc/internal/tsoptions/tscp_plugins.go`; and `tsc/internal/diagnostics/tscp.go`
+(the diagnostic messages). Each has its tests in a `tscp_*_test.go` file beside
+it. `emitHost.go` and every upstream `_test.go` file stay byte-identical to
+upstream.
+
+**Rules for the lines that remain.** Each line inside an upstream file is a
+line a sync merge can conflict on, so:
+
+- *Logic never lives in an upstream file.* A hook is one line at the exact
+  spot. Its body, and any method tsc-p adds to an upstream type (Go allows a
+  type's methods in any file of its package), goes in a new `tscp_*.go` file in
+  the same package, with its tests in a new `tscp_*_test.go` file, never in an
+  upstream `_test.go`.
+- *Never append at the end of an upstream file, and never add a field to a
+  gofmt-aligned struct.* The end of a file is where upstream appends too, and a
+  field with a longer name re-aligns, and so touches, every line of the struct.
+  Use a new file or a local variable instead.
+- *Choose each insertion point by measurement.* `git log -L<n>,<n+1>:<file>
+  <upstream ref>` lists the upstream commits that touched the two lines an
+  insertion would sit between. Take the quietest (none in the last 120 days is
+  the bar), keep an unchanged line between it and any line upstream is likely
+  to edit, and mark it `tsc-p modification`.
+- *Every remaining edit is guarded by a test that fails when the edit is
+  removed*, so a merge that silently drops a hook cannot pass. Check by
+  deleting the line and running `npm run tscp:test:go`, which runs every
+  package that holds a tsc-p change: `internal/tscp`, `internal/compiler`,
+  `internal/execute` and `internal/tsoptions`.
 
 **Project-identity docs** — replaced wholesale, all `merge=ours`, so upstream's
 edits to them never reach us and never conflict:
@@ -142,7 +174,8 @@ if that ever changes, Apache-2.0 permits adding them alongside, never editing
 what is there.
 
 Everything else tsc-p adds lives under `tsc/internal/tscp/` (Go) and
-`tsc-p/` (npm packaging, scripts, docs, CI). If a change to this fork
+`tsc-p/` (npm packaging, scripts, docs, CI), apart from the `tscp_*` files
+above. If a change to this fork
 seems to require touching another upstream file beyond this table, stop
 and reconsider the approach before proceeding — that is very likely the
 wrong design, not a necessary exception. If it truly is necessary, say so
@@ -271,14 +304,27 @@ plugin touching JSDoc, exports, or declaration emit will hit them again.
   cache like any other specifier: the file loader walks it itself.
 - **Emit plugins can fail the build.** `hooks.FileDiagnosticsProvider` is
   the seam: a plugin records diagnostics per file (thread-safe, keyed by
-  `tspath.Path`) during its transform, and the emitter drains them into
+  `tspath.PathKey`) during its transform, and the emitter drains them into
   the emit result after each file's transformers run (both pipelines) —
-  additive hook lines in `emitter.go` only. Custom diagnostic messages
+  one-line hooks in `emitter.go`, with the bodies in `tscp_emitter.go`. Custom diagnostic messages
   cannot be constructed outside `tsc/internal/diagnostics` (unexported
   fields); tsc-p's live in `tsc/internal/diagnostics/tscp.go` — a **new
   file inside an upstream package**, which is always allowed (new files
   never conflict on upstream merges; editing upstream files is what the
   table above restricts). Codes use a 99xxxx range.
+- **A plugin diagnostic must never reach the declaration transform's own
+  diagnostics.** Upstream treats any diagnostic returned by
+  `runDeclarationTransformers` as "this file's declarations could not be
+  generated": `emitDeclarationFile` skips writing the `.d.ts` and marks the emit
+  skipped (`declBlocked`). A provider's findings are not about one file —
+  `graph` evaluates the whole module graph and hands a finding to whichever
+  `TakeDiagnostics` call first observes it — so `tscpRunDeclarationPlugins`
+  adds them straight to the emit result, where they fail the build through the
+  exit status without ever suppressing output. Getting this wrong is silent and
+  depends on timing (a graph rule firing dropped an unrelated file's `.d.ts` in
+  about 9% of runs of a small fixture, with exit status 0 for warning-severity
+  rules), so `TestPluginDiagnosticsFromTheDeclarationPassDoNotBlockDeclarationEmit`
+  models the timing deterministically.
 - **defaults.EmitPlugins is cached per (rawConfig, configDir)** when the
   raw value is comparable: the emitter asks for plugins several times per
   file, construction may do file I/O (paris), and stateful plugins must be

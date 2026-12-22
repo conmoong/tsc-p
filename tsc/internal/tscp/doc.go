@@ -1,8 +1,13 @@
 // Package tscp is the root of all tsc-p additions to this fork of
-// microsoft/TypeScript's tsc/ native compiler. Everything specific to tsc-p lives under this
-// directory; the only upstream files modified are the two hook points in
-// tsc/internal/compiler (emitter.go and emitHost.go), each marked with a
-// "tsc-p modification" comment.
+// microsoft/TypeScript's tsc/ native compiler. Everything specific to tsc-p
+// lives under this directory, apart from a few tscp_*.go files that extend
+// upstream packages in place (a method on an upstream type has to be declared
+// in that type's package): the emit hook bodies and the emitHost methods in
+// tsc/internal/compiler, the exit-status helper in tsc/internal/execute/tsc,
+// the plugin inheritance across `extends` in tsc/internal/tsoptions, and the
+// diagnostic messages in tsc/internal/diagnostics. The upstream files modified
+// (listed in AGENTS.md) hold only one-line calls into those files, each marked
+// with a "tsc-p modification" comment.
 //
 // # Organisation
 //

@@ -9,7 +9,7 @@ users of the npm packages need neither.
 | Command | What it does |
 |---|---|
 | `npm run tscp:build` | Cross-compiles every target in `tsc-p/manifest.json`, including WASI |
-| `npm run tscp:test:go` | Runs the Go suites (`tsc/internal/tscp/...`, `tsc/internal/compiler`) |
+| `npm run tscp:test:go` | Runs the Go suites of every package that holds a tsc-p change: `tsc/internal/tscp/...`, plus the packages of the upstream files tsc-p modifies (`compiler`, `execute/...`, `tsoptions/...`), so a sync merge that drops one of those edits fails a test |
 | `npm run tscp:test:launcher` | Runs the launcher tests (mocha/sinon/chai) |
 | `npm run tscp:package` | Assembles npm package directories and tarballs from built binaries into `built/tscp/` |
 | `npm run tscp:verify-packages` | Validates package manifests and tarball contents against the manifest |

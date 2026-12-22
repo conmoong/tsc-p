@@ -561,18 +561,16 @@ the npm launcher and platform packages work.
 
 The fork is minimal by construction. The only upstream files modified are:
 
-- `tsc/internal/compiler/emitter.go` — two emit-plugin hook points (script
-  emit before module lowering; declaration emit before printing)
-- `tsc/internal/compiler/emitHost.go` — forwards optional emit plugins from
-  the compiler host, applies the tsconfig-configured tsc-p defaults, and
-  exposes a resolution-cache lookup for plugins
+- `tsc/internal/compiler/emitter.go` — three one-line emit-plugin hook
+  calls (script emit before module lowering; declaration emit before
+  printing; draining plugin diagnostics into the emit result)
 - `tsc/internal/execute/tsc/emit.go` — the exit status counts only
   error-category diagnostics, so a plugin warning reports without failing
   the build (upstream has no warning-category messages, so its behaviour
   is unchanged)
-- `tsc/internal/tsoptions/tsconfigparsing.go` (and its test file) —
-  inherits `compilerOptions.plugins` entries, options included, across
-  `extends`; upstream keeps only plugin names
+- `tsc/internal/tsoptions/tsconfigparsing.go` — inherits
+  `compilerOptions.plugins` entries, options included, across `extends`;
+  upstream keeps only plugin names
   ([#63975](https://github.com/microsoft/TypeScript/issues/63975): upstream
   does not support plugins at all)
 - `package.json` — adds `tscp:*` scripts (build/package/test/publish);
@@ -587,10 +585,14 @@ The fork is minimal by construction. The only upstream files modified are:
 `LICENSE.txt` and `NOTICE.txt` are never modified.
 
 Each modified Go file carries a prominent `tsc-p modification` comment at
-the change site, as required by the Apache License 2.0. Everything else
-tsc-p adds lives under `tsc/internal/tscp/`; see
+the change site, as required by the Apache License 2.0. Those changes are
+single lines: the code behind them lives in new `tscp_*.go` files beside the
+upstream code they extend (which cannot conflict on a merge), and everything
+else tsc-p adds lives under `tsc/internal/tscp/`; see
 [tsc/internal/tscp/doc.go](tsc/internal/tscp/doc.go) for the plugin
-architecture and the rules for adding new plugins.
+architecture and the rules for adding new plugins, and
+[AGENTS.md](AGENTS.md) for the rules that keep the lines inside upstream files
+few.
 
 ## Upstream synchronisation
 

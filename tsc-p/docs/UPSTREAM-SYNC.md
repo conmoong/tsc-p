@@ -231,19 +231,24 @@ its own. When it reports a new conflict:
    branch works too).
 2. Triage what kind of conflict it is:
    - **In a file tsc-p replaces wholesale** (`README.md`, the identity
-     docs): add a `merge=ours` entry to `.gitattributes` for it, with a
-     comment. Nothing of upstream's version survives in such a file, so
+     docs): add a `merge=ours` entry for it to the block at the top of
+     `.gitattributes`, with a comment. Nothing of upstream's version survives in such a file, so
      keeping ours loses nothing. Verify with the reproduction steps above
      before committing.
    - **In a file tsc-p only patches** (`package.json`, `tsconfigparsing.go`,
      ...): resolve it by hand. Never add `merge=ours` here. It keeps the
      *whole* file, which silently drops every later upstream change to it,
      not just the conflicting hunk.
-   - **Real conflict in code tsc-p patches** (`tsc/internal/compiler/emitter.go`,
-     `emitHost.go`, `tsconfigparsing.go`, or a compile break in
-     `tsc/internal/tscp/` from an upstream API change) — this is the canary doing its
-     actual job: upstream changed something the patch touches. Don't paper
-     over this with a merge driver.
+   - **Real conflict in code tsc-p patches** (a one-line hook in
+     `tsc/internal/compiler/emitter.go`, `tsc/internal/execute/tsc/emit.go` or
+     `tsconfigparsing.go`, or a compile break in `tsc/internal/tscp/` or in a
+     `tscp_*.go` file from an upstream API change) — this is the canary doing
+     its actual job: upstream changed something the patch touches. Don't paper
+     over this with a merge driver. Resolve a hook conflict by keeping
+     upstream's side and re-adding the one-line call; the logic is in the
+     `tscp_*.go` file, so an upstream signature change is adapted there, in a
+     file git never conflicts on. Then run `npm run tscp:test:go`: every hook is
+     guarded by a test, so a call that was lost fails one.
 3. For a real conflict, decide whether to fix `dev` now or defer:
    - Fix now (commit the resolution directly onto `dev`, ahead of any real
      stable-tag sync) when the upstream change is significant enough that
