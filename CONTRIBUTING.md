@@ -41,7 +41,7 @@ where an edit is unavoidable it is a single line that calls into such a file.
 
 ## Building and testing
 
-Requires Go 1.26+ and Node 20.19+.
+Requires Go 1.27+ and Node 20.19+.
 
 ```sh
 npm run tscp:build          # cross-compile every target
