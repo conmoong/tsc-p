@@ -5,7 +5,7 @@
         "repository": "https://github.com/microsoft/TypeScript",
         "releaseBranch": "release-7.1",
         "tag": null,
-        "commit": "9cb19ed126c7a88004cb64ef52b2ecbf26f56b42"
+        "commit": "fa381208a351c8293d38ea796aed80374e92b87a"
     },
     "goVersion": "1.27",
     "platforms": [
