@@ -41,14 +41,14 @@ Microsoft, so the ground is stable and not growing.
 **Schedule.** [TypeScript 7.1](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/)
 was announced on 2026-12-17, after a beta on 2026-10-20 and an RC on
 2026-12-04 (the iteration plan lists 2026-10-06 and 2026-12-01 for those two,
-and leaves stable undated). The stable tag
-is `v7.1.2`: upstream published no 7.1.0 or 7.1.1 stable, just as 7.0 went
-from `7.0.1-rc` to `7.0.2`. `main` is `7.2.0-dev`. The 7.2 iteration plan
+and leaves stable undated). The stable tag is `v7.1.2`: upstream published no
+7.1.0 or 7.1.1 stable, just as 7.0 went from `7.0.1-rc` to `7.0.2`. `main` is
+`7.2.0-dev`. The 7.2 iteration plan
 ([#65969](https://github.com/microsoft/TypeScript/issues/65969), opened
 2026-12-15, "more details in January") lists order-agnostic type checking,
 `lib.d.ts` updates, dynamic `--checkers` and API docs, and the 7.1 post says 7.2
-will emphasise build speed and memory. Neither mentions emit hooks,
-transformers or plugins.
+will emphasise build speed and memory. Neither names emit hooks, transformers
+or `compilerOptions.plugins`.
 
 **The API is the headline, and it is a consumption API.** The announcements
 present entry points — `typescript/sync`, `/async`, `/fs`, `/ast` and its
@@ -72,8 +72,8 @@ beta, RC or stable announcements mentions transformers, emit hooks or
 `compilerOptions.plugins`; content mappers are the one "plugin point" they
 describe. The API roadmap was closed as completed with its transformer item
 (3C) untouched, and the status issue that replaced it does not mention
-transformers at all. The first consumer 3C named
-has shipped without them: ts-loader's v10 beta
+transformers at all. The first consumer 3C named has shipped without them:
+ts-loader's v10 beta
 [states](https://johnnyreilly.com/typescript-7-1-ts-loader-beta) that "the
 native API doesn't expose equivalent extension points for custom
 transformers", and its `getCustomTransformers` option "does nothing". The emit
@@ -96,9 +96,10 @@ stable in 7.1". `createBuildOrchestrator` exists at runtime but is still
 
 **WebAssembly shipped, as an experiment.** 7.1 publishes
 `@typescript/typescript-wasip1-wasm`, whose `lib/tsc.wasm` can be instantiated
-as a library behind `typescript/wasm` (it runs the TypeScript Playground and
-VS Code for the web) or run as a WASI command — the `tsc` CLI or the language
-server — under a runtime such as wasmtime, wasmer or wazero. Upstream's `tsc`
+as a library behind `typescript/wasm` (it lets TypeScript run in the
+Playground and, experimentally, in VS Code for the web) or run as a WASI
+command — the `tsc` CLI or the language server — under a runtime such as
+wasmtime, wasmer or wazero. Upstream's `tsc`
 launcher never falls back to it. It carries none of tsc-p's plugins, so it
 does not replace `@conmoong/tsc-p-wasi`, which runs tsc-p itself under Node's
 built-in `node:wasi` and compiles the `wasip1` port upstream now maintains.
