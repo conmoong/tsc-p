@@ -245,6 +245,52 @@ export const loaded = [wasm, await import.source("@lib/mod.wasm"), deferred.alph
 	assert.Assert(t, strings.Contains(js, `import defer * as deferred from "./lib/alpha.js";`), "deferred import not rewritten:\n%s", js)
 }
 
+// TestPathRewriteWithRewriteRelativeImportExtensions verifies that the plugin
+// and TypeScript's own rewriteRelativeImportExtensions agree. A relative
+// import written with a .ts extension comes out identically with and without
+// the plugin (the plugin runs first and the module transform then finds
+// nothing left to rewrite), an alias, which TypeScript never touches, is
+// rewritten, and the runtime helper TypeScript wraps around a non-literal
+// dynamic import is left alone. (An alias written with a .ts extension is
+// not an option here: the checker rejects it, as TypeScript will not rewrite
+// a non-relative path.)
+func TestPathRewriteWithRewriteRelativeImportExtensions(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{
+		"/src/index.ts": `import { alpha } from "@lib/alpha";
+import { beta } from "./beta.ts";
+export const total = alpha + beta;
+export function later() {
+    return import("./beta.ts");
+}
+export function dynamic(name: string) {
+    return import("./" + name);
+}
+`,
+		"/src/lib/alpha.ts": "export const alpha = 1;\n",
+		"/src/beta.ts":      "export const beta = 4;\n",
+	}
+	for _, moduleKind := range []core.ModuleKind{core.ModuleKindESNext, core.ModuleKindCommonJS} {
+		options := aliasOptions(moduleKind)
+		options.AllowImportingTsExtensions = core.TSTrue
+		options.RewriteRelativeImportExtensions = core.TSTrue
+
+		upstream := emitAliasProject(t, files, options, nil)["/out/index.js"]
+		withPlugin := emitAliasProject(t, files, options, hostPlugins)["/out/index.js"]
+
+		for name, js := range map[string]string{"upstream": upstream, "plugin": withPlugin} {
+			assert.Assert(t, strings.Contains(js, `"./beta.js"`), "module %v, %s: relative .ts import not rewritten:\n%s", moduleKind, name, js)
+			assert.Assert(t, !strings.Contains(js, `./beta.ts`), "module %v, %s: a .ts specifier survived:\n%s", moduleKind, name, js)
+			assert.Assert(t, strings.Contains(js, "__rewriteRelativeImportExtension"), "module %v, %s: the non-literal dynamic import lost its helper:\n%s", moduleKind, name, js)
+		}
+		assert.Assert(t, strings.Contains(upstream, `"@lib/alpha"`), "module %v: upstream is expected to leave the alias alone:\n%s", moduleKind, upstream)
+		assert.Assert(t, strings.Contains(withPlugin, `"./lib/alpha.js"`) && !strings.Contains(withPlugin, `@lib/alpha`), "module %v: alias not rewritten:\n%s", moduleKind, withPlugin)
+		// The plugin changes only the alias: undoing that one rewrite gives upstream's output.
+		assert.Equal(t, strings.ReplaceAll(withPlugin, `"./lib/alpha.js"`, `"@lib/alpha"`), upstream, "module %v: plugin output differs from upstream beyond the alias", moduleKind)
+	}
+}
+
 // TestPathRewriteJsxPreserveExtensions verifies that a rewritten specifier
 // names the file the compiler actually emits: under "jsx": "preserve" a .tsx
 // or .jsx file emits .jsx, otherwise .js.
