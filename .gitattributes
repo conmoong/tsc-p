@@ -6,27 +6,26 @@
 # Preserve line-ending-sensitive fixtures exactly.
 tsc/testdata/** -text
 
-# tsc-p: always keep the fork README when merging upstream
-# (one-time per clone: git config merge.ours.driver true)
-README.md merge=ours
-
-# tsc-p: project-identity docs. Upstream's versions are Microsoft's and are
-# wrong — actively so for SECURITY.md, which would route tsc-p vulnerability
-# reports to MSRC, who neither maintain this software nor can act on them, and
-# for CONTRIBUTING.md, which asks for a Microsoft CLA that does not apply here.
-# These are replaced wholesale rather than patched, so upstream's edits to them
-# are never interesting to us; keep ours unconditionally on every merge.
+# tsc-p: files this fork replaces wholesale keep tsc-p's version on every
+# upstream merge (one-time per clone: git config merge.ours.driver true).
+#
+# README.md is the fork readme. The others are project-identity docs whose
+# upstream versions are Microsoft's and wrong here — actively so for
+# SECURITY.md, which would route tsc-p vulnerability reports to MSRC, who
+# neither maintain this software nor can act on them, and for CONTRIBUTING.md,
+# which asks for a Microsoft CLA that does not apply. Upstream's AGENTS.md
+# instructs agents contributing to microsoft/TypeScript; tsc-p's replaces it.
+#
+# Only wholesale-replaced files belong in this list. merge=ours keeps the whole
+# file, so on a file tsc-p merely patches it would silently freeze every
+# upstream change to that file.
 #
 # NOTICE.txt is deliberately NOT in this list: Apache-2.0 §4(d) requires
 # derivative works to carry the upstream NOTICE, so it stays untouched and
 # upstream's changes to it must flow through. LICENSE.txt likewise.
+README.md merge=ours
+AGENTS.md merge=ours
 CODE_OF_CONDUCT.md merge=ours
 CONTRIBUTING.md merge=ours
 SECURITY.md merge=ours
 SUPPORT.md merge=ours
-
-# Herebyfile.mjs is deliberately NOT merge=ours. tsc-p changes one line of it
-# (the typeScriptReleaseVersion pin), and merge=ours keeps the whole file, which
-# silently freezes every other upstream change to the build script. A normal
-# merge carries upstream's edits and conflicts only if upstream touches that
-# one line, which it does not on main.
