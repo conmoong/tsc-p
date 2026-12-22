@@ -9,7 +9,7 @@
     },
     "goVersion": "1.27",
     "platforms": [
-        { "name": "darwin/arm64", "nodejsPlatform": "darwin", "nodejsArch": "arm64", "ghActionRunner": "macos-14" },
+        { "name": "darwin/arm64", "nodejsPlatform": "darwin", "nodejsArch": "arm64", "ghActionRunner": "macos-15" },
         { "name": "darwin/x64", "nodejsPlatform": "darwin", "nodejsArch": "x64", "ghActionRunner": "macos-15-intel" },
         { "name": "linux/arm64", "nodejsPlatform": "linux", "nodejsArch": "arm64", "ghActionRunner": "ubuntu-24.04-arm" },
         { "name": "linux/x64", "nodejsPlatform": "linux", "nodejsArch": "x64", "ghActionRunner": "ubuntu-24.04" },

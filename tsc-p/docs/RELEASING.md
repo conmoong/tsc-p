@@ -96,9 +96,20 @@ release.
 ### Native runners
 
 Runner labels per target live in the manifest (`ghActionRunner` on each
-`platforms` entry). If GitHub retires a label, update the manifest. A target with no working native
-runner is still cross-compiled and released, but must be called out in the
-release notes as not executed in CI.
+`platforms` entry), and the same list drives the per-platform test jobs in
+`tsc-p-ci.yml` and `tsc-p-release.yml`. Publishing needs every platform's test
+job to pass, so nothing is ever published untested, and a platform whose label
+no longer exists blocks the release until the manifest is fixed.
+
+GitHub retires hosted runner images about yearly: the oldest label of an OS
+goes once a newer OS version reaches general availability. The current labels
+are the table in the README of
+[actions/runner-images](https://github.com/actions/runner-images). A retired
+label shows up as that platform's job being cancelled within about a second,
+with the annotation `The configuration '<label>' is not supported` (read it
+with `gh api repos/<owner>/<repo>/check-runs/<job id>/annotations`). Check the
+manifest's labels against that table before cutting a release, and whenever a
+CI run shows a platform job cancelled instantly.
 
 ## npm publishing security
 
