@@ -17,7 +17,7 @@
         "tscp:port": "node tsc-p/scripts/portPatch.mjs",
         "tscp:release:dry-run": "node tsc-p/scripts/releaseDryRun.mjs",
         "tscp:test:launcher": "node tsc-p/scripts/launcherTest.mjs",
-        "tscp:test:go": "go -C tsc test ./internal/tscp/... ./internal/compiler/",
+        "tscp:test:go": "go -C tsc test ./internal/tscp/... ./internal/compiler/ ./internal/execute/... ./internal/tsoptions/...",
         "tscp:test:bin": "node tsc-p/scripts/binTest.mjs",
         "tscp:test:smoke": "node tsc-p/scripts/smoke.mjs",
         "tscp:publish": "node tsc-p/scripts/publish.mjs",

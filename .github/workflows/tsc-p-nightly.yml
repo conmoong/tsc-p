@@ -85,7 +85,7 @@ jobs:
       - name: Build and test the merged tree
         run: |
           go -C tsc build ./cmd/tsc
-          go -C tsc test ./internal/tscp/... ./internal/compiler/
+          npm run tscp:test:go
 
       - name: Launcher tests
         run: |
