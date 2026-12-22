@@ -37,7 +37,6 @@ concurrency:
 # the canary and the port both add microsoft/TypeScript as `upstream`, which
 # silently aimed every gh call at upstream's repo. Pin it explicitly.
 env:
-  UPSTREAM_LANE: release-7.1
   GH_REPO: ${{ github.repository }}
 
 jobs:
@@ -57,6 +56,10 @@ jobs:
         with:
           node-version: 24
 
+      # The upstream release branch this lane follows (release-X.Y).
+      - name: Read the release lane from the manifest
+        run: echo "UPSTREAM_LANE=$(node -p 'require("./tsc-p/manifest.json").upstream.releaseBranch')" >> "$GITHUB_ENV"
+
       - name: Fetch upstream and the current candidate
         run: |
           git config user.name "github-actions[bot]"
@@ -65,12 +68,10 @@ jobs:
           git fetch --no-tags upstream "$UPSTREAM_LANE:refs/remotes/upstream/$UPSTREAM_LANE"
           git fetch --no-tags upstream main:refs/remotes/upstream/main
           git fetch --no-tags origin "release-candidate:refs/remotes/origin/release-candidate" || true
-          # portPatch.mjs stamps upstream.tag from `git describe --exact-match`,
-          # so the lane tip's own tags must be local. Upstream has too many tags
-          # to fetch them all; fetch only the stable vX.Y.Z ones pointing at the
+          # portPatch.mjs stamps upstream.tag from the stable vX.Y.Z tag pointing
+          # at the lane tip, so that tag must be local. Upstream has too many
+          # tags to fetch them all; fetch only the stable ones pointing at the
           # tip (the peeled ^{} line is the commit an annotated tag points at).
-          # Prerelease tags (v7.1-beta) are skipped: upstream.tag records a
-          # stable release, and a real tag forbids a prerelease version.
           tip="$(git rev-parse "upstream/$UPSTREAM_LANE")"
           git ls-remote --tags upstream 'v*' \
             | awk -v tip="$tip" '$1 == tip { sub("^refs/tags/", "", $2); sub("\\^\\{\\}$", "", $2); print $2 }' \
@@ -122,10 +123,13 @@ jobs:
           cache: true
           cache-dependency-path: tsc/go.sum
 
+      # No release-policy check here: the candidate carries dev's prerelease
+      # version until a release author sets the stable one, so the check would
+      # fail on every candidate whose upstream tip is tagged. The release
+      # workflow enforces the policy when a v-tag is pushed.
       - name: Verify the candidate really builds and passes
         if: steps.inputs.outputs.changed == 'true' && steps.port.outputs.conflicted == 'false'
         run: |
-          npm run tscp:check:policy
           npm run tscp:test:go
           npm run tscp:test:launcher
 
@@ -166,10 +170,11 @@ jobs:
 
               npm run tscp:port -- --onto upstream/$UPSTREAM_LANE --from dev
 
-          Fix in \`dev\`, or add a lane override under \`tsc-p/patches/$UPSTREAM_LANE/\`
+          Fix in \`dev\`, or add an overlay under \`tsc-p/patches/$UPSTREAM_LANE/\`
           if the change cannot be expressed as one diff that applies to both
-          upstream lanes. Never fix the candidate branch directly — it is
-          force-rebuilt on the next run."
+          upstream lanes (see \"The release lane\" in tsc-p/docs/UPSTREAM-SYNC.md).
+          Never fix the candidate branch directly — it is force-rebuilt on the
+          next run."
           gh label create release-candidate --color 0E8A16 --description "tsc-p release-candidate port status" --force >/dev/null 2>&1 || true
           existing=$(gh issue list --label release-candidate --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)
           if [ -n "$existing" ]; then

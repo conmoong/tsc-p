@@ -2,6 +2,12 @@
 // release candidate:
 //
 //   node tsc-p/scripts/portPatch.mjs --onto upstream/release-7.1 [--from dev] [--branch release-candidate]
+//   node tsc-p/scripts/portPatch.mjs --onto v7.1.2 --lane release-7.1
+//
+// --onto is usually the release branch itself. Porting onto one of its tags
+// instead pins a release to exactly that upstream release even after the
+// branch moves on; --lane then names the branch, which selects the lane's
+// exclusions and overlays (it defaults to the last path segment of --onto).
 //
 // The release lane is a DERIVED artifact, never a hand-maintained branch. Each
 // run rebuilds it from scratch, so nothing diverges and conflicts can never
@@ -25,38 +31,14 @@ import fs from "node:fs";
 import pathUtils from "node:path";
 import { fail, repoRoot, run, runCapture, tscpDir } from "./lib.mjs";
 
-// Patches that exist ONLY because the dev lane tracks upstream's development
-// line, where the reported version is a moving "X.Y.Z-dev" and the release
-// profile is set up for nightlies. tsc-p pins both so its own builds report a
-// stable version. An upstream *release* lane already supplies exactly that, so
-// porting these would fight upstream over a value it is authoritative for --
-// they are excluded by default when the target is not upstream's main.
-const DEV_LANE_ONLY_FILES = [
-    "Herebyfile.mjs",
-    "tsc/internal/core/version.go",
-];
-
 // Files whose main-lane diff cannot apply to a given upstream lane because the
-// surrounding upstream code differs there. Each is excluded from the main patch
-// and supplied instead by a lane override under tsc-p/patches/<lane>/, written
-// against that lane's own context. See that directory's README for the why of
-// each entry. Keep this empty whenever possible: an entry here means the same
-// change is expressed twice and both copies have to be kept honest.
-const LANE_EXCLUDES = {
-    // release-7.1 was cut from main at the beta; main has moved on since. All
-    // three go away once upstream re-merges main into the lane (see the README
-    // in tsc-p/patches/release-7.1/).
-    "release-7.1": [
-        // tsc-p's block follows line-ending rules main rewrote after the beta.
-        ".gitattributes",
-        // The compilerOptions.plugins/extends fix. On main it neighbours
-        // contentMappers fields the beta does not have.
-        "tsc/internal/tsoptions/tsconfigparsing.go",
-        "tsc/internal/tsoptions/tsconfigparsing_test.go",
-    ],
-};
+// surrounding upstream code differs there, keyed by lane name. Each is excluded
+// from the main patch and supplied instead by a lane override under
+// tsc-p/patches/<lane>/, written against that lane's own context, with a README
+// there saying why. Keep this empty whenever possible: an entry here means the
+// same change is expressed twice and both copies have to be kept honest.
+const LANE_EXCLUDES = {};
 
-// Every upstream file tsc-p modifies. Keep in sync with AGENTS.md's table.
 // Files tsc-p replaces wholesale rather than patches: the fork readme and the
 // project-identity docs. None of upstream's text survives in them, so they are
 // taken verbatim from the source branch, exactly like an added file, instead of
@@ -65,27 +47,28 @@ const LANE_EXCLUDES = {
 // between lanes — as it does as soon as upstream edits one of them on main.
 const WHOLESALE_FILES = [
     "README.md",
+    "AGENTS.md",
     "CODE_OF_CONDUCT.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
     "SUPPORT.md",
 ];
 
+// Every upstream file tsc-p modifies. Keep in sync with AGENTS.md's table.
 const MODIFIED_UPSTREAM_FILES = [
     ".gitattributes",
     // Project-identity docs (see WHOLESALE_FILES), all merge=ours, so they
     // never conflict on an upstream merge either. NOTICE.txt and LICENSE.txt
     // are deliberately absent: Apache-2.0 requires them intact.
+    "AGENTS.md",
     "CODE_OF_CONDUCT.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
     "SUPPORT.md",
-    "Herebyfile.mjs",
     "README.md",
     "package.json",
     "tsc/internal/compiler/emitHost.go",
     "tsc/internal/compiler/emitter.go",
-    "tsc/internal/core/version.go",
     "tsc/internal/execute/tsc/emit.go",
     "tsc/internal/tsoptions/tsconfigparsing.go",
     "tsc/internal/tsoptions/tsconfigparsing_test.go",
@@ -108,12 +91,13 @@ const branch = arg("--branch", "release-candidate");
 const dryRun = args.includes("--dry-run");
 
 if (!onto) {
-    fail("usage: node tsc-p/scripts/portPatch.mjs --onto <upstream-ref> [--from <ref>] [--base <ref>] [--branch <name>] [--dry-run]");
+    fail("usage: node tsc-p/scripts/portPatch.mjs --onto <upstream-ref> [--lane <release-branch>] [--from <ref>] [--base <ref>] [--branch <name>] [--dry-run]");
 }
 
 const git = (...a) => runCapture("git", a, { cwd: repoRoot }).trim();
 
-const ontoSha = git("rev-parse", onto);
+// Peeled, so an annotated tag records the commit it names rather than itself.
+const ontoSha = git("rev-parse", `${onto}^{commit}`);
 const fromSha = git("rev-parse", from);
 let base;
 try {
@@ -163,12 +147,8 @@ if (JSON.stringify(modified) !== JSON.stringify(expected)) {
     );
 }
 
-// Porting onto upstream's own release line: leave the version/profile pins to
-// upstream. --include-dev-pins overrides, --exclude adds more.
-const isReleaseLane = !/(^|\/)main$/.test(onto);
-const laneName = pathUtils.basename(onto);
+const laneName = arg("--lane", pathUtils.basename(onto));
 const excluded = new Set([
-    ...(isReleaseLane && !args.includes("--include-dev-pins") ? DEV_LANE_ONLY_FILES : []),
     ...(LANE_EXCLUDES[laneName] ?? []),
     ...(arg("--exclude", "").split(",").filter(Boolean)),
 ]);
@@ -178,7 +158,7 @@ const toCopy = WHOLESALE_FILES.filter(f => !excluded.has(f));
 
 console.log(`patch: ${added.length} added file(s), ${modified.length} modified upstream file(s)`);
 if (excluded.size > 0) {
-    console.log(`excluded from this lane (upstream owns these here): ${[...excluded].join(", ")}`);
+    console.log(`excluded from this lane (supplied by lane overrides instead): ${[...excluded].join(", ")}`);
 }
 
 if (dryRun) {
@@ -242,7 +222,7 @@ finally {
 // branch differing from main in a way the patch cannot straddle). Fixes live in
 // `from`, so they survive regeneration -- never hand-edit the candidate branch,
 // it is force-rebuilt on the next run. Normally this directory does not exist.
-const overlayDir = pathUtils.join(tscpDir, "patches", pathUtils.basename(onto));
+const overlayDir = pathUtils.join(tscpDir, "patches", laneName);
 if (fs.existsSync(overlayDir)) {
     const patches = fs.readdirSync(overlayDir).filter(f => f.endsWith(".patch")).sort();
     for (const p of patches) {
@@ -259,16 +239,16 @@ if (fs.existsSync(overlayDir)) {
 // left for the release author. checkReleasePolicy.mjs then rejects the
 // combination of a real tag with a prerelease version, so a forgotten bump
 // fails loudly instead of shipping.
+//
+// Only a stable vX.Y.Z tag counts: upstream.tag means "a stable upstream
+// release", and upstream also tags prereleases (v7.1-rc). The release branch
+// tip is usually untagged between releases, which stamps null.
 const manifestPath = pathUtils.join(tscpDir, "manifest.json");
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-const exactTag = (() => {
-    try {
-        return runCapture("git", ["describe", "--tags", "--exact-match", ontoSha], { cwd: repoRoot, stdio: ["ignore", "pipe", "ignore"] }).trim();
-    }
-    catch {
-        return null; // the release branch tip is usually untagged between releases
-    }
-})();
+const exactTag = git("tag", "--points-at", ontoSha)
+    .split("\n")
+    .map(tag => tag.trim())
+    .find(tag => /^v\d+\.\d+\.\d+$/.test(tag)) ?? null;
 manifest.upstream.commit = ontoSha;
 manifest.upstream.tag = exactTag;
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, undefined, 4) + "\n");

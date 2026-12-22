@@ -1,7 +1,8 @@
 # tsc-p upstream release watch: once a week, checks whether upstream has
-# published a stable TypeScript release tag newer than the one pinned in the
-# manifest, and opens a tracking issue if so. It never merges or publishes
-# anything; the sync itself follows tsc-p/docs/UPSTREAM-SYNC.md.
+# published a stable TypeScript release of the minor tsc-p's release lane
+# follows (manifest upstream.releaseBranch, e.g. release-7.1 -> v7.1.x), or of
+# a later minor, and opens a tracking issue for each new one. It never merges
+# or publishes anything; the sync itself follows tsc-p/docs/UPSTREAM-SYNC.md.
 #
 # A new tag is the signal that a stable tsc-p release becomes possible at all:
 # under the versioning policy, only a real upstream.tag permits a non-
@@ -34,23 +35,21 @@ jobs:
         with:
           ref: dev
 
-      - name: Compare the latest upstream stable tag with the manifest
+      - name: Compare the latest upstream stable tag with the release lane
         id: compare
         run: |
           latest=$(git ls-remote --tags https://github.com/microsoft/TypeScript 'refs/tags/v*' \
             | awk -F'refs/tags/v' '{print $2}' \
             | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
             | sort -V | tail -1)
-          pinned=$(node -p 'require("./tsc-p/manifest.json").typescriptVersion')
-          # dev pins the version it is heading for (e.g. 7.1.0 during the 7.1
-          # prerelease), so the tag for that same version is news too, until
-          # the manifest records it in upstream.tag.
-          pinned_tag=$(node -p 'require("./tsc-p/manifest.json").upstream.tag ?? ""')
-          echo "latest upstream stable: $latest; pinned: $pinned; pinned tag: ${pinned_tag:-<none>}"
+          lane=$(node -p 'require("./tsc-p/manifest.json").upstream.releaseBranch')
+          # release-7.1 -> 7.1.0: any stable tag from the lane's minor on is news.
+          floor="${lane#release-}.0"
+          echo "latest upstream stable: ${latest:-<none>}; release lane: $lane"
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
-          if [ -z "$latest" ] || [ "v$latest" = "$pinned_tag" ]; then
-            echo "newer=false" >> "$GITHUB_OUTPUT"
-          elif [ "$(printf '%s\n%s\n' "$pinned" "$latest" | sort -V | tail -1)" = "$latest" ]; then
+          # The release branch carrying the tag: 7.1.2 -> release-7.1.
+          echo "tag_lane=release-${latest%.*}" >> "$GITHUB_OUTPUT"
+          if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$floor" "$latest" | sort -V | head -1)" = "$floor" ]; then
             echo "newer=true" >> "$GITHUB_OUTPUT"
           else
             echo "newer=false" >> "$GITHUB_OUTPUT"
@@ -63,20 +62,20 @@ jobs:
         run: |
           title="Upstream TypeScript ${{ steps.compare.outputs.latest }} released"
           gh label create upstream-release --color 1D76DB --description "A new upstream TypeScript release to pin" --force >/dev/null 2>&1 || true
-          # --state all: one issue per upstream release, ever. dev keeps upstream.tag
-          # null (the release lane stamps it), so a closed issue must stay closed.
+          # --state all: one issue per upstream release, ever. A tag stays the
+          # newest for weeks, so a closed issue must stay closed.
           existing=$(gh issue list --label upstream-release --state all --search "\"$title\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null || true)
           if [ -n "$existing" ]; then
             echo "issue #$existing already covers this release"
             exit 0
           fi
-          gh issue create --title "$title" --label upstream-release --body "Upstream has tagged v${{ steps.compare.outputs.latest }} on microsoft/TypeScript, newer than the pinned version in tsc-p/manifest.json.
+          tag="v${{ steps.compare.outputs.latest }}"
+          tag_lane="${{ steps.compare.outputs.tag_lane }}"
+          gh issue create --title "$title" --label upstream-release --body "Upstream has tagged $tag on microsoft/TypeScript.
 
-          Follow the sync procedure in tsc-p/docs/UPSTREAM-SYNC.md:
-          1. Port dev onto the release branch carrying the tag (npm run tscp:port -- --onto upstream/release-X.Y); upstream's stable tags are not ancestors of main, so they cannot be merged.
-          2. Review upstream packaging changes (packages/typescript, Herebyfile.mjs, tsc/go.mod).
-          3. Run all test suites and the byte-parity check.
-          4. Update tsc-p/manifest.json: typescriptVersion, upstream.tag (now resolvable — set it to this tag, no longer null), upstream.commit, goVersion, and version. Per the versioning policy in manifest.json's own \$comment, a real upstream.tag means .version may now be a stable X.Y.Z (drop any prerelease suffix if the current version carries one).
-          5. Open a pull request, then release via a protected v-tag.
-
-          The nightly canary's recent runs indicate how much merge friction to expect."
+          Follow \"Syncing to a new stable release\" in tsc-p/docs/UPSTREAM-SYNC.md:
+          1. If upstream.releaseBranch in tsc-p/manifest.json is not $tag_lane, the tag belongs to a newer minor: set it to $tag_lane on dev first.
+          2. Port dev onto the tag: git fetch --no-tags upstream $tag_lane main, git fetch --no-tags upstream tag $tag, then npm run tscp:port -- --onto $tag --lane $tag_lane --from dev. Upstream's stable tags are not ancestors of main, so they cannot be merged. The port stamps upstream.tag and upstream.commit.
+          3. Review upstream packaging changes (packages/typescript, Herebyfile.mjs, tsc/go.mod).
+          4. Run npm run tscp:release:dry-run and the byte-parity check on the candidate.
+          5. Set a stable version in the candidate's tsc-p/manifest.json (the versioning policy forbids a prerelease suffix with a real upstream.tag), commit it, and release that commit by pushing a protected v-tag per tsc-p/docs/RELEASING.md."
