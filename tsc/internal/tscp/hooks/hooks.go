@@ -41,11 +41,22 @@ type EmitPlugin interface {
 
 // FileDiagnosticsProvider is optionally implemented by emit plugins whose
 // transformers can fail the build (invalid plugin configuration, source
-// constructs the plugin defines as errors). After a file's transformers
-// have run, the emitter drains the diagnostics the plugin recorded for
-// that file — plus any pending configuration diagnostics — into the emit
-// result, which fails the compilation like any other emit diagnostic.
-// Implementations must be safe for concurrent use across files.
+// constructs the plugin defines as errors). After a file's script transform,
+// and again after its declaration transform, the emitter calls
+// TakeDiagnostics and adds whatever it returns to the emit result, which
+// fails the compilation like any other emit diagnostic.
+//
+// What TakeDiagnostics returns is reported and never acted on: it can fail
+// the build through the exit status but never stops any output from being
+// written. In particular it is not routed through the declaration
+// transform's own diagnostics, which upstream treats as "this file's
+// declarations could not be generated" and answers by skipping the .d.ts.
+//
+// The diagnostics need not concern path. The graph plugin evaluates the whole
+// module graph and hands a finding about any file to whichever call first
+// observes it, so a provider cannot assume the call for a file is the one that
+// reports that file's findings. Implementations must be safe for concurrent
+// use across files.
 type FileDiagnosticsProvider interface {
 	TakeDiagnostics(path tspath.PathKey) []*ast.Diagnostic
 }

@@ -118,10 +118,16 @@ func (e *emitter) runDeclarationTransformers(emitResolver printer.EmitResolver, 
 		if pluginTransformer := plugin.DeclarationTransformer(emitResolver.EmitContext(), e.host); pluginTransformer != nil {
 			sourceFile = pluginTransformer.TransformSourceFile(sourceFile)
 		}
-		// tsc-p modification: drain build-failing plugin diagnostics for
-		// this file into the declaration transform's diagnostics.
+		// tsc-p modification: drain build-failing plugin diagnostics into the
+		// emit result, NOT into diags: upstream treats any declaration
+		// diagnostic as "this file's declarations could not be generated" and
+		// skips writing its .d.ts. A provider's finding can concern any file
+		// (graph hands a cycle to whichever call first observes it), so
+		// routing it into diags dropped an unrelated file's .d.ts at random.
 		if provider, ok := plugin.(hooks.FileDiagnosticsProvider); ok {
-			diags = append(diags, provider.TakeDiagnostics(sourceFile.PathKey())...)
+			for _, diagnostic := range provider.TakeDiagnostics(sourceFile.PathKey()) {
+				e.emitterDiagnostics.Add(diagnostic)
+			}
 		}
 	}
 	return sourceFile, diags
