@@ -6,9 +6,9 @@ snapshot of an actively moving target — it separates **what is verifiable in
 the tree today** from **what is planned** from **what is inference**. Re-check
 before relying on any of it.
 
-*Last reviewed: 2026-12-14, against `upstream/main` @ `9cb19ed126`
-(`7.2.0-dev`) and the 7.1 RC (`v7.1-rc` @ `7528064209`, announced
-2026-12-04; `release-7.1` @ `eb0fd83111`).*
+*Last reviewed: 2026-12-22, against `upstream/main` @ `fa381208a3`
+(`7.2.0-dev`) and TypeScript 7.1 stable (`v7.1.2` @ `715a8bf8d1`, announced
+2026-12-17).*
 
 ## The thesis
 
@@ -36,18 +36,23 @@ Microsoft, so the ground is stable and not growing.
 
 ## Where 7.1 stands
 
-The RC shipped, and it is the release the thesis predicts.
+7.1 is out, and it is the release the thesis predicts.
 
-**Schedule.** [7.1 RC](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-rc/)
-was announced 2026-12-04, feature-complete, with "very few changes apart from
-critical bug fixes" expected before stable, about two weeks later. `main` is
-now 7.2 development (`7.2.0-dev`), and no 7.2 iteration plan has been posted.
-The RC reports `7.1.1-rc`; by 7.0's pattern (`7.0.1-rc`, then a `v7.0.2`
-tag) the stable tag will most likely be `v7.1.2`.
+**Schedule.** [TypeScript 7.1](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/)
+was announced on 2026-12-17, after a beta on 2026-10-20 and an RC on
+2026-12-04 (the iteration plan lists 2026-10-06 and 2026-12-01 for those two,
+and leaves stable undated). The stable tag
+is `v7.1.2`: upstream published no 7.1.0 or 7.1.1 stable, just as 7.0 went
+from `7.0.1-rc` to `7.0.2`. `main` is `7.2.0-dev`. The 7.2 iteration plan
+([#65969](https://github.com/microsoft/TypeScript/issues/65969), opened
+2026-12-15, "more details in January") lists order-agnostic type checking,
+`lib.d.ts` updates, dynamic `--checkers` and API docs, and the 7.1 post says 7.2
+will emphasise build speed and memory. Neither mentions emit hooks,
+transformers or plugins.
 
-**The API is the headline, and it is a consumption API.** The beta and RC
-announcements present entry points — `typescript/sync`, `/async`, `/fs`,
-`/ast` and its sub-paths, and `/wasm` — for building programs, reading
+**The API is the headline, and it is a consumption API.** The announcements
+present entry points — `typescript/sync`, `/async`, `/fs`, `/ast` and its
+sub-paths, and the experimental `/wasm` — for building programs, reading
 diagnostics and types, and requesting emit (`program.emit()`, which honours
 `noEmitOnError`, and `program.emitToString()`), plus content mappers as the
 one sanctioned plugin point, gated by `--runExternalCode`. The cycle's API
@@ -56,24 +61,25 @@ for api-extractor, module resolution overrides for Volar-style tools, LSP
 middleware for VS Code extensions.
 
 **The `unstable/` prefix is gone.** The [API status issue](https://github.com/microsoft/TypeScript/issues/64709)
-says the exposed APIs are believed "stable and forward-compatible", with
-breaking changes before 7.1 stable only "if absolutely needed". The
+says the exposed APIs are believed "stable and forward-compatible". The
 client/server protocol is declared an implementation detail that may change
 in minor releases; the content mapper protocol will only change compatibly
 within 7.x. The package also exports `ast/visitor`, `ast/clone`, `ast/utils`
 and `ast/scanner`, which the announcements do not list.
 
-**Custom transformers are not in 7.1, and are no longer tracked.** Neither
-announcement mentions transformers or plugins. The API roadmap was closed as
-completed with its transformer item (3C) untouched, and the status issue that
-replaced it does not mention transformers at all. The first consumer 3C named
+**Custom transformers are not in 7.1, and are no longer tracked.** None of the
+beta, RC or stable announcements mentions transformers, emit hooks or
+`compilerOptions.plugins`; content mappers are the one "plugin point" they
+describe. The API roadmap was closed as completed with its transformer item
+(3C) untouched, and the status issue that replaced it does not mention
+transformers at all. The first consumer 3C named
 has shipped without them: ts-loader's v10 beta
 [states](https://johnnyreilly.com/typescript-7-1-ts-loader-beta) that "the
 native API doesn't expose equivalent extension points for custom
 transformers", and its `getCustomTransformers` option "does nothing". The emit
 read still returns text.
 
-**The printer did improve, for clients.** Three changes in the RC make a
+**The printer did improve, for clients.** Three changes in 7.1 make a
 client's own round trip through `printNode` cleaner: nodes can carry emit
 flags and synthetic comments (`setEmitFlags`, `addSynthetic*Comment`,
 [#65447](https://github.com/microsoft/TypeScript/pull/65447)); updated and
@@ -86,13 +92,16 @@ itself.
 
 **Build, watch and incremental APIs are deferred.** They "will not land as
 stable in 7.1". `createBuildOrchestrator` exists at runtime but is still
-`@internal` in the RC, stripped from the published declarations.
+`@internal` in 7.1.2, stripped from the published declarations.
 
-**WebAssembly shipped, for embedding.** 7.1 publishes an experimental
-`@typescript/typescript-wasip1-wasm` build for hosts such as browsers and VS
-Code for the web; upstream's `tsc` launcher never falls back to it. It carries
-none of tsc-p's plugins, so it does not replace `@conmoong/tsc-p-wasi`, which
-compiles the `wasip1` port upstream now maintains.
+**WebAssembly shipped, as an experiment.** 7.1 publishes
+`@typescript/typescript-wasip1-wasm`, whose `lib/tsc.wasm` can be instantiated
+as a library behind `typescript/wasm` (it runs the TypeScript Playground and
+VS Code for the web) or run as a WASI command — the `tsc` CLI or the language
+server — under a runtime such as wasmtime, wasmer or wazero. Upstream's `tsc`
+launcher never falls back to it. It carries none of tsc-p's plugins, so it
+does not replace `@conmoong/tsc-p-wasi`, which runs tsc-p itself under Node's
+built-in `node:wasi` and compiles the `wasip1` port upstream now maintains.
 
 **Plugins are acknowledged only to be reported.** `compilerOptions.plugins` is
 parsed into `CompilerOptions.Plugins`, names only, "so tools can report that
@@ -200,7 +209,7 @@ returned text → visit and rebuild with the factory → `printFile`. What is
 missing is not the toolkit but the *direct* emit-AST read.
 
 **Measured, not assumed** — re-measured on the published
-`typescript@7.1.1-rc`. Round-tripping a JSDoc-heavy `.d.ts` through
+`typescript@7.1.2`. Round-tripping a JSDoc-heavy `.d.ts` through
 `createSourceFile` → `printFile`:
 
 - **Comments survive re-parse intact** — `@param`, `@returns`, `@throws`,
@@ -439,14 +448,14 @@ The binary accepts `--api` and `--lsp` like any upstream build, so
 `new API({ tsserverPath: ".../tsc-p" })` works and `tsc-p --lsp` serves an
 editor. Whether tsc-p's plugins apply depends entirely on the route.
 
-Measured after the beta — same binary, same tsconfig, a
-`@bouncer remove`d export:
+Measured on `typescript@7.1.2` against a tsc-p built from upstream's 7.1.2 —
+same binary, same tsconfig, a `@bouncer remove`d export:
 
 | Route | Plugin applied? |
 |---|---|
 | CLI (`tsc-p -p tsconfig.json`) | yes |
 | API Build Orchestrator (`createBuildOrchestrator([tsconfigPath]).build()`) | **yes** |
-| API `createProgram(rootFiles, compilerOptions)` → `emitToString` | no |
+| API `createProgram(rootFiles, compilerOptions)` → `emit` or `emitToString` | no |
 | Language service | no — it never emits |
 
 tsc-p's plugins read their configuration — names *and* options such as
@@ -478,9 +487,9 @@ Whichever route, pair the client with a server of the same minor. The
 protocol may change between minors, so `typescript@7.1` should drive a tsc-p
 built on upstream's 7.1 release line, not `dev`'s 7.2 development build.
 
-**The `createProgram` route is a decision, not a blocker.** `parsed.options`
-now carries `plugins` (names) and `configFilePath`, so tsc-p could activate
-plugins there too: by name with default options, or by re-reading the raw
+**The `createProgram` route is a decision, not a blocker.** The options
+`api.parseConfigFile(tsconfigPath)` returns carry `plugins` (names) and
+`configFilePath`, so tsc-p could activate plugins there too: by name with default options, or by re-reading the raw
 tsconfig. The surprise objection is weaker than it looks — the plugin list sits
 in the very options object the caller handed over — but option-less activation
 only suits plugins whose defaults are useful (`bouncer`, `path`, `pure`), not
@@ -562,21 +571,23 @@ behind it at runtime. Bouncer is only correct where one tool owns both outputs.
 
 | Signal | Why it matters |
 |---|---|
-| `EmitOutputFile` gaining a node handle instead of `Text string` | **The single earliest indicator.** The round trip is blocked on this one change, and it is kind-agnostic — a one-line diff in `tsc/internal/api/proto.go`. Still `Text` in the 7.1 RC and on `main` (`9cb19ed126`); the write side gained emit flags and synthetic comments instead |
-| A wrapper building JS-authored transformers on `typescript/ast/*` | The prefix is gone, so the factory, visitor and printer are now a supported surface, and the RC fixed the printer bugs that corrupted a round trip. Upstream will not assemble them into a transformer host; someone else can — ttsc most plausibly |
+| `EmitOutputFile` gaining a node handle instead of `Text string` | **The single earliest indicator.** The round trip is blocked on this one change, and it is kind-agnostic — a one-line diff in `tsc/internal/api/proto.go`. Still `Text` in 7.1.2 and on `main` (`fa381208a3`); the write side gained emit flags and synthetic comments instead |
+| A wrapper building JS-authored transformers on `typescript/ast/*` | The prefix is gone, so the factory, visitor and printer are now a supported surface, and 7.1 fixed the printer bugs that corrupted a round trip. Upstream will not assemble them into a transformer host; someone else can — ttsc most plausibly |
 | The build orchestrator losing `@internal` | The only API route that runs tsc-p's plugins. Published, it becomes a real channel to bundler users; until then it is a curiosity |
-| Any reappearance of custom transformers on an upstream plan | 3C left the tracked list when the roadmap closed, and no 7.2 plan exists yet. A new issue or a 7.2 plan naming it would be the first sign of it returning |
+| Any reappearance of custom transformers on an upstream plan | 3C left the tracked list when the roadmap closed. The 7.2 iteration plan (#65969) names none, and promises more detail in January: an updated plan, or a new issue, naming them would be the first sign of their return |
 | Tools reporting `compilerOptions.plugins` as unsupported | The stated purpose of parsing it. A tool that warns generically would flag every tsc-p config — worth knowing before users ask why |
 | Any `declarationMap` story for client-transformed ASTs | The remaining design blocker |
 | ttsc shipping a declaration plugin hook | More likely, and sooner, than upstream shipping the round trip |
 | `isolatedDeclarations` adoption, and oxc-generated `.d.ts` in defaults | Removes the compiler from the pipeline entirely — the one pressure with no counterweight |
 | `runExternalCode` broadening beyond content mappers | A general in-compilation plugin host |
-| Upstream's `tsc` launcher falling back to its Wasm build ([#63813](https://github.com/microsoft/TypeScript/issues/63813)) | The build shipped in 7.1 for embedding only. A launcher fallback would make `@conmoong/tsc-p-wasi`'s fallback an upstream convention to mirror |
+| Upstream's `tsc` launcher falling back to its Wasm build ([#63813](https://github.com/microsoft/TypeScript/issues/63813), still open) | The build shipped in 7.1 for embedding and for WASI runtimes. A launcher fallback would make `@conmoong/tsc-p-wasi`'s fallback an upstream convention to mirror |
 
 Related: [#63703](https://github.com/microsoft/TypeScript/issues/63703) (7.1
-iteration plan, with "Stabilize API" a work item; it planned the beta for
-2026-10-06 and the RC for 2026-11-10, and they shipped 2026-10-20 and
-2026-12-04),
+iteration plan, with "Stabilize API" a work item; it lists the beta for
+2026-10-06 and the RC for 2026-12-01, with stable undated, and they shipped
+2026-10-20, 2026-12-04 and 2026-12-17),
+[#65969](https://github.com/microsoft/TypeScript/issues/65969) (the 7.2
+iteration plan),
 [#64397](https://github.com/microsoft/TypeScript/pull/64397) (plugins parsed,
 names only, "so tools can report the incompatibility"),
 [#64158](https://github.com/microsoft/TypeScript/pull/64158) (Build

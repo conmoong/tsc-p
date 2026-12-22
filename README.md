@@ -90,6 +90,13 @@ the program, so it is rewritten like a written one
 The extension is always the one the compiler emits: under
 `"jsx": "preserve"`, an import of a `.tsx` or `.jsx` file gets `.jsx`.
 
+With `rewriteRelativeImportExtensions`, a relative import written with a `.ts`
+extension comes out the same with or without this plugin, because TypeScript
+rewrites it itself. TypeScript rejects an *alias* written with `.ts` (error
+2878: it "will not be rewritten during emit because it is not a relative
+path"), so write aliases without the extension and let the plugin turn them
+into real relative paths.
+
 Some specifiers are left exactly as written, aliases included, because
 there is no emitted JavaScript file for them to point at:
 
@@ -518,17 +525,18 @@ packages.
 
 TypeScript 7.1 also publishes an experimental WebAssembly build,
 `@typescript/typescript-wasip1-wasm`. It is upstream's compiler without
-tsc-p's plugins, built for embedding in other hosts, and upstream's `tsc`
-command never falls back to it, so it does not replace this package.
+tsc-p's plugins, built for embedding in other hosts or for running under a
+WASI runtime such as wasmtime, and upstream's `tsc` command never falls back
+to it, so it does not replace this package.
 
 ## Upstream base
 
 | | |
 |---|---|
-| TypeScript version | upstream's own, unpinned: `7.2.0-dev` on `dev` (upstream `main`); the release lane reports its release branch's version (`7.1.1-rc`) |
-| Upstream tag | none yet — tracking a commit on `microsoft/TypeScript`'s `main` (see [RELEASING.md](tsc-p/docs/RELEASING.md)'s versioning policy) |
-| Upstream commit | `9cb19ed126c7a88004cb64ef52b2ecbf26f56b42` |
-| Release lane | `release-7.1` |
+| TypeScript version | upstream's own, unpinned: `7.2.0-dev` on `dev` (upstream `main`); the release lane reports its release branch's version (`7.1.2` at upstream's stable tag) |
+| Upstream tag | none on `dev` — tracking a commit on `microsoft/TypeScript`'s `main` (see [RELEASING.md](tsc-p/docs/RELEASING.md)'s versioning policy) |
+| Upstream commit | `fa381208a351c8293d38ea796aed80374e92b87a` |
+| Release lane | `release-7.1` (stable tag `v7.1.2`) |
 | Go toolchain | 1.27 (from `tsc/go.mod`) |
 
 ## Building from source

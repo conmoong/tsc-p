@@ -65,8 +65,8 @@ npm run tscp:check:policy
 The TypeScript version tsc-p reports (`tsc-p --version`) is never pinned: it
 is upstream's own, from `tsc/internal/core/version.go` in the tree being
 built. `dev` reports upstream `main`'s development version (`7.2.0-dev`), and
-the release lane reports its release branch's (`7.1.1-rc`, then the stable
-version). The smoke tests and release notes read it from the same file. A
+the release lane reports its release branch's (`7.1.2` at upstream's stable
+tag). The smoke tests and release notes read it from the same file. A
 pin would conflict with upstream on every version bump and misreport
 whichever lane it was not written for.
 
