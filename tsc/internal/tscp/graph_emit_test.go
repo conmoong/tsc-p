@@ -16,6 +16,7 @@ import (
 
 	"github.com/microsoft/TypeScript/tsc/internal/ast"
 	"github.com/microsoft/TypeScript/tsc/internal/bundled"
+	"github.com/microsoft/TypeScript/tsc/internal/collections"
 	"github.com/microsoft/TypeScript/tsc/internal/compiler"
 	"github.com/microsoft/TypeScript/tsc/internal/core"
 	"github.com/microsoft/TypeScript/tsc/internal/tscp/graph"
@@ -48,6 +49,13 @@ func graphPlugin(t *testing.T, config map[string]any) hooks.EmitPlugin {
 // produces diagnostics for its findings.
 func emitGraphFixture(t *testing.T, sources map[string]string, config map[string]any) (map[string]string, []*ast.Diagnostic) {
 	t.Helper()
+	options := baseOptions()
+	options.Module = core.ModuleKindESNext
+	return emitGraphFixtureWithOptions(t, sources, config, options)
+}
+
+func emitGraphFixtureWithOptions(t *testing.T, sources map[string]string, config map[string]any, options *core.CompilerOptions) (map[string]string, []*ast.Diagnostic) {
+	t.Helper()
 	if !bundled.Embedded {
 		t.Skip("bundled files are not embedded")
 	}
@@ -64,9 +72,6 @@ func emitGraphFixture(t *testing.T, sources map[string]string, config map[string
 
 	var host compiler.CompilerHost = compiler.NewCompilerHost(fs, bundled.LibPath(), nil, nil, nil)
 	host = &pluginCompilerHost{CompilerHost: host, plugins: []hooks.EmitPlugin{graphPlugin(t, config)}}
-
-	options := baseOptions()
-	options.Module = core.ModuleKindESNext
 
 	program, err := compiler.NewProgram(context.Background(), compiler.ProgramOptions{
 		ProgramConfig: compiler.ProgramConfig{Config: tsoptions.NewParsedCommandLine(options, fileNames, nil, "/src", fs.CaseSensitivity())},
@@ -170,6 +175,41 @@ export const value = x;
 		},
 	})
 	assertDiagnosticContains(t, diagnostics, "left-pad")
+}
+
+// TestGraphSourcePhaseImportNamesItsPackage verifies that a source-phase
+// import, which the compiler never resolves, still records the package its
+// bare specifier names, so phantomImport and unused see that use. Specifiers
+// that name no package (relative paths, tsconfig "paths" aliases) stay
+// anonymous rather than being mistaken for packages.
+func TestGraphSourcePhaseImportNamesItsPackage(t *testing.T) {
+	t.Parallel()
+	sources := map[string]string{
+		"/src/index.ts": `import source fromPackage from "wasm-pkg/mod.wasm";
+import source fromAlias from "@lib/mod.wasm";
+import source fromRelative from "./lib/mod.wasm";
+export const loaded = [fromPackage, fromAlias, fromRelative, await import.source("@scoped/wasm/mod.wasm")];
+`,
+	}
+	options := baseOptions()
+	options.Module = core.ModuleKindESNext
+	options.Target = core.ScriptTargetESNext
+	paths := &collections.OrderedMap[string, []string]{}
+	paths.Set("@lib/*", []string{"./lib/*"})
+	options.Paths = paths
+	options.PathsBasePath = "/src"
+
+	_, diagnostics := emitGraphFixtureWithOptions(t, sources, map[string]any{
+		"rules": []any{
+			map[string]any{"module": "*", "phantomImport": "error"},
+		},
+	}, options)
+	assertDiagnosticContains(t, diagnostics, `"wasm-pkg"`)
+	assertDiagnosticContains(t, diagnostics, `"@scoped/wasm"`)
+	for _, diagnostic := range diagnostics {
+		text := diagnosticText(diagnostic)
+		assert.Assert(t, !strings.Contains(text, "@lib") && !strings.Contains(text, "./lib"), "a non-package specifier was reported as a package: %s", text)
+	}
 }
 
 // TestGraphInlineUnusedDiagnosticWithoutEmit verifies that "unused" IS

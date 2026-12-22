@@ -5,9 +5,11 @@ import (
 	"strings"
 
 	"github.com/microsoft/TypeScript/tsc/internal/ast"
+	"github.com/microsoft/TypeScript/tsc/internal/module"
 	"github.com/microsoft/TypeScript/tsc/internal/printer"
 	"github.com/microsoft/TypeScript/tsc/internal/transformers"
 	"github.com/microsoft/TypeScript/tsc/internal/tscp/pathrewrite"
+	"github.com/microsoft/TypeScript/tsc/internal/tspath"
 )
 
 // Transformer walks a file's script AST purely to gather facts (files,
@@ -237,13 +239,40 @@ func (tx *Transformer) addEdge(specifierNode *ast.Node, specifierText string, na
 			edge.To = tx.relativePath(string(resolved.ResolvedFileName))
 		}
 	} else {
-		// Unresolved: still recorded, as an external edge with no
-		// resolved package identity — a bare specifier the compiler
-		// itself could not find is exactly the kind of fact worth
-		// surfacing, not silently dropping.
+		// Unresolved: still recorded, as an external edge — a bare
+		// specifier the compiler itself could not find is exactly the kind
+		// of fact worth surfacing, not silently dropping. It carries no
+		// package identity, except for a source-phase import (below).
 		edge.Kind = KindExternal
+		edge.ResolvedPackage = tx.sourcePhasePackageName(specifierNode, specifierText)
 	}
 	tx.acc.addEdge(edge)
+}
+
+// sourcePhasePackageName returns the package a source-phase import
+// (`import source x from "pkg/mod.wasm"`, `import.source("pkg/mod.wasm")`)
+// names, or "" for any other import. The compiler never resolves these: they
+// load a module source TypeScript neither types nor emits, such as
+// WebAssembly. A bare specifier still names its package, and without that
+// identity a dependency used only this way would look unused, and an
+// undeclared one would escape phantomImport. Specifiers that are not package
+// names — relative or absolute paths, URLs, package.json "imports" (#...) and
+// tsconfig "paths" aliases — keep no identity.
+func (tx *Transformer) sourcePhasePackageName(specifierNode *ast.Node, specifier string) string {
+	if specifierNode.Parent == nil || !ast.IsSourcePhaseImport(specifierNode.Parent) {
+		return ""
+	}
+	if specifier == "" || tspath.PathIsRelative(specifier) || tspath.IsRootedDiskPath(specifier) ||
+		strings.HasPrefix(specifier, "#") || strings.Contains(specifier, ":") {
+		return ""
+	}
+	if paths := tx.host.Options().Paths; paths != nil && paths.Size() > 0 {
+		if match := module.MatchPatternOrExact(module.TryParsePatterns(paths), specifier); match.IsValid() {
+			return ""
+		}
+	}
+	name, _ := module.ParsePackageName(specifier)
+	return name
 }
 
 // importedNames extracts the named bindings, default-import flag, and

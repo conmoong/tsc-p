@@ -31,7 +31,9 @@ type ExportFact struct {
 // EdgeFact is one module reference: an import, export-from, require(), or
 // dynamic import() in From, reaching either another project file (To) or
 // an external/unresolved specifier (Specifier, with ResolvedPackage set
-// when the specifier resolved into node_modules). Names lists the
+// when the specifier resolved into node_modules, or when it is a
+// source-phase import of a bare package specifier: the compiler never
+// resolves those, so the package is the one the specifier names). Names lists the
 // specific named bindings the source syntax reaches for — useful, per
 // design, as a future bundler tree-shaking input, not just for tsc-p's
 // own checks — independent of IsDefault/IsNamespace, which record a
