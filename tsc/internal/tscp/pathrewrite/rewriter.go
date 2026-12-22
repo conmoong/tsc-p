@@ -35,6 +35,7 @@ type hostRewriter struct {
 	resolver        moduleResolver
 	options         *Options
 	caseSensitivity tspath.CaseSensitivity
+	jsx             core.JsxEmit
 }
 
 var _ ModuleSpecifierRewriter = (*hostRewriter)(nil)
@@ -50,11 +51,15 @@ func NewHostRewriter(host printer.EmitHost, options *Options) ModuleSpecifierRew
 	if options == nil {
 		options = defaultOptions()
 	}
-	return &hostRewriter{
+	rewriter := &hostRewriter{
 		resolver:        resolver,
 		options:         options,
 		caseSensitivity: host.CaseSensitivity(),
 	}
+	if compilerOptions := host.Options(); compilerOptions != nil {
+		rewriter.jsx = compilerOptions.Jsx
+	}
+	return rewriter
 }
 
 // RewriteModuleSpecifier implements ModuleSpecifierRewriter.
@@ -78,7 +83,7 @@ func (r *hostRewriter) RewriteModuleSpecifier(context RewriteContext, specifier 
 		return specifier, false
 	}
 
-	outputExt, ok := outputExtension(resolved.Extension)
+	outputExt, ok := outputExtension(resolved.Extension, r.jsx)
 	if !ok {
 		return specifier, false
 	}
@@ -99,22 +104,30 @@ func (r *hostRewriter) RewriteModuleSpecifier(context RewriteContext, specifier 
 }
 
 // outputExtension maps a resolved file's extension to the extension its
-// emitted counterpart will have. The mapping depends only on the resolved
-// file, never on the emitting module format: a .ts file emits foo.js
-// whether the output is ESM or CommonJS, .mts always emits .mjs, and .cts
-// always emits .cjs, so the same specifier is correct in both pipelines.
-// Extensions with no emitted mapping (notably .json, which must survive
-// as-is) map to themselves; unknown extensions report ok == false and the
-// specifier is left alone.
-func outputExtension(resolvedExtension string) (ext string, ok bool) {
+// emitted counterpart will have, matching the compiler's own output paths
+// (outputpaths.GetOutputExtension). The mapping depends only on the
+// resolved file and the jsx option, never on the emitting module format: a
+// .ts file emits foo.js whether the output is ESM or CommonJS, .mts always
+// emits .mjs, and .cts always emits .cjs, so the same specifier is correct
+// in both pipelines. Under "jsx": "preserve", .tsx and .jsx files emit
+// .jsx. Extensions with no emitted mapping (notably .json, which must
+// survive as-is) map to themselves; unknown extensions (a content-mapped
+// file, an allowArbitraryExtensions declaration such as foo.d.css.ts)
+// report ok == false and the specifier is left alone.
+func outputExtension(resolvedExtension string, jsx core.JsxEmit) (ext string, ok bool) {
 	switch resolvedExtension {
-	case tspath.ExtensionTs, tspath.ExtensionTsx, tspath.ExtensionDts:
+	case tspath.ExtensionTsx, tspath.ExtensionJsx:
+		if jsx == core.JsxEmitPreserve {
+			return tspath.ExtensionJsx, true
+		}
+		return tspath.ExtensionJs, true
+	case tspath.ExtensionTs, tspath.ExtensionDts:
 		return tspath.ExtensionJs, true
 	case tspath.ExtensionMts, tspath.ExtensionDmts:
 		return tspath.ExtensionMjs, true
 	case tspath.ExtensionCts, tspath.ExtensionDcts:
 		return tspath.ExtensionCjs, true
-	case tspath.ExtensionJs, tspath.ExtensionJsx:
+	case tspath.ExtensionJs:
 		// Already-JavaScript sources (allowJs) emit under .js.
 		return tspath.ExtensionJs, true
 	case tspath.ExtensionMjs:
@@ -131,17 +144,16 @@ func outputExtension(resolvedExtension string) (ext string, ok bool) {
 
 // ResolveSpecifier resolves a module specifier using the same tiered
 // strategy this plugin's own rewriting relies on: the compiler's per-usage
-// resolution-cache lookup when specifierNode has a usable parent chain, a
-// text-keyed cache lookup probing plausible resolution modes when it
-// doesn't (or the first tier misses), and — as a last resort — a fresh
-// resolution for specifiers the file loader never walked at all (the
-// automatic JSX runtime import from a relative jsxImportSource is the
-// concrete case this tier was added for; see rewriter.go's history).
-// Exported so other tsc-p plugins needing robust specifier resolution (for
-// example @conmoong/graph) reuse this exact, previously-buggy-until-fixed
-// mechanism rather than risking a second, diverging copy. Returns nil (not
-// resolved) if host does not support the resolution capabilities this
-// requires — real hosts always do; only degenerate test hosts might not.
+// resolution-cache lookup when specifierNode has a usable parent chain, and
+// a text-keyed cache lookup probing plausible resolution modes when it
+// doesn't (or the first tier has no entry). It only ever reports resolutions
+// the program itself performed; a specifier the compiler never resolves,
+// such as a source-phase import, comes back unresolved. Exported so other
+// tsc-p plugins needing robust specifier resolution (for example
+// @conmoong/graph) reuse this exact mechanism rather than risking a second,
+// diverging copy. Returns nil (not resolved) if host does not support the
+// resolution capabilities this requires — real hosts always do; only
+// degenerate test hosts might not.
 func ResolveSpecifier(host printer.EmitHost, sourceFile *ast.SourceFile, specifierNode *ast.Node, specifierText string) *module.ResolvedModule {
 	resolver, ok := host.(moduleResolver)
 	if !ok {

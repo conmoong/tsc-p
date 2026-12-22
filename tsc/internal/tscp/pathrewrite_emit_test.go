@@ -220,14 +220,73 @@ export function loadAlpha() {
 	assert.Assert(t, strings.Contains(js, `import("@lib/alpha")`), "a specifier the compiler failed to resolve was rewritten:\n%s", js)
 }
 
+// TestPathRewriteSourcePhaseImports pins that source-phase imports keep their
+// specifiers as written: the compiler never resolves them (they load module
+// sources, such as WebAssembly, that TypeScript neither types nor emits), so
+// there is no resolution to rewrite from. A deferred import is an ordinary
+// module import and is rewritten.
+func TestPathRewriteSourcePhaseImports(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{}
+	for name, text := range aliasFixtureFiles {
+		files[name] = text
+	}
+	files["/src/index.ts"] = `import source wasm from "@lib/mod.wasm";
+import defer * as deferred from "@lib/alpha";
+export const loaded = [wasm, await import.source("@lib/mod.wasm"), deferred.alpha];
+`
+	options := aliasOptions(core.ModuleKindESNext)
+	options.Target = core.ScriptTargetESNext
+
+	js := emitAliasProject(t, files, options, hostPlugins)["/out/index.js"]
+	assert.Assert(t, strings.Contains(js, `import source wasm from "@lib/mod.wasm";`), "source-phase import declaration was rewritten:\n%s", js)
+	assert.Assert(t, strings.Contains(js, `import.source("@lib/mod.wasm")`), "source-phase import call was rewritten:\n%s", js)
+	assert.Assert(t, strings.Contains(js, `import defer * as deferred from "./lib/alpha.js";`), "deferred import not rewritten:\n%s", js)
+}
+
+// TestPathRewriteJsxPreserveExtensions verifies that a rewritten specifier
+// names the file the compiler actually emits: under "jsx": "preserve" a .tsx
+// or .jsx file emits .jsx, otherwise .js.
+func TestPathRewriteJsxPreserveExtensions(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{
+		"/src/index.ts": `import { Comp } from "@lib/Comp";
+import { other } from "./lib/Other";
+export { Comp } from "@lib/Comp";
+export const both = [Comp, other];
+`,
+		"/src/lib/Comp.tsx":  "export const Comp = 1;\n",
+		"/src/lib/Other.jsx": "export const other = 2;\n",
+	}
+	for _, tc := range []struct {
+		jsx core.JsxEmit
+		ext string
+	}{
+		{core.JsxEmitPreserve, ".jsx"},
+		{core.JsxEmitReactJSX, ".js"},
+	} {
+		options := aliasOptions(core.ModuleKindESNext)
+		options.Jsx = tc.jsx
+		options.AllowJs = core.TSTrue
+		outputs := emitAliasProject(t, files, options, hostPlugins)
+
+		_, emitted := outputs["/out/lib/Comp"+tc.ext]
+		assert.Assert(t, emitted, "jsx %v: expected /out/lib/Comp%s among the outputs", tc.jsx, tc.ext)
+		js := outputs["/out/index.js"]
+		assert.Assert(t, strings.Contains(js, `import { Comp } from "./lib/Comp`+tc.ext+`";`), "jsx %v: .tsx import not rewritten to %s:\n%s", tc.jsx, tc.ext, js)
+		assert.Assert(t, strings.Contains(js, `import { other } from "./lib/Other`+tc.ext+`";`), "jsx %v: .jsx import not rewritten to %s:\n%s", tc.jsx, tc.ext, js)
+		dts := outputs["/out/index.d.ts"]
+		assert.Assert(t, strings.Contains(dts, `export { Comp } from "./lib/Comp`+tc.ext+`";`), "jsx %v: declaration re-export not rewritten to %s:\n%s", tc.jsx, tc.ext, dts)
+	}
+}
+
 // TestPathRewriteJsxRuntimeImport verifies that the automatic JSX runtime
-// import synthesised from a relative jsxImportSource is rewritten. This
-// specifier is never walked by the file loader (there is no explicit
-// import statement for it anywhere in the source) — the checker resolves
-// it for itself via its own resolveExternalModule call, so it is absent
-// from the program's resolvedModules cache the way a real import would be
-// present; only a live re-resolution (the plugin's third, last-resort
-// tier) can find it.
+// import synthesised from a relative jsxImportSource is rewritten. There is
+// no import statement for it anywhere in the source, but the file loader
+// resolves it like any other import, so it is in the program's resolution
+// cache under the file's default resolution mode.
 func TestPathRewriteJsxRuntimeImport(t *testing.T) {
 	t.Parallel()
 

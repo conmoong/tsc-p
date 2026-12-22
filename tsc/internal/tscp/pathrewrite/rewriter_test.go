@@ -3,6 +3,7 @@ package pathrewrite
 import (
 	"testing"
 
+	"github.com/microsoft/TypeScript/tsc/internal/core"
 	"github.com/microsoft/TypeScript/tsc/internal/tspath"
 	"gotest.tools/v3/assert"
 )
@@ -29,13 +30,24 @@ func TestOutputExtension(t *testing.T) {
 		tspath.ExtensionJson: ".json",
 	}
 	for in, want := range expected {
-		got, ok := outputExtension(in)
+		got, ok := outputExtension(in, core.JsxEmitReactJSX)
 		assert.Assert(t, ok, "expected a mapping for %q", in)
 		assert.Equal(t, want, got, "mapping for %q", in)
 	}
 
-	for _, unknown := range []string{"", ".node", ".wasm", ".css", ".tsbuildinfo"} {
-		_, ok := outputExtension(unknown)
+	// Under "jsx": "preserve", .tsx and .jsx files emit .jsx; nothing else
+	// changes.
+	for in, want := range expected {
+		if in == tspath.ExtensionTsx || in == tspath.ExtensionJsx {
+			want = ".jsx"
+		}
+		got, ok := outputExtension(in, core.JsxEmitPreserve)
+		assert.Assert(t, ok, "expected a mapping for %q under jsx preserve", in)
+		assert.Equal(t, want, got, "mapping for %q under jsx preserve", in)
+	}
+
+	for _, unknown := range []string{"", ".node", ".wasm", ".css", ".vue", ".tsbuildinfo"} {
+		_, ok := outputExtension(unknown, core.JsxEmitNone)
 		assert.Assert(t, !ok, "expected no mapping for %q", unknown)
 	}
 }
