@@ -95,6 +95,36 @@ export function getManifest() {
     return manifestCache;
 }
 
+/**
+ * The TypeScript version the compiler reports for itself (`tsc-p --version`),
+ * read from tsc/internal/core/version.go: tsc-p builds without overriding it,
+ * so the upstream source it is built from is the only authority. On the dev
+ * lane that is upstream main's development version (e.g. 7.2.0-dev); on the
+ * release lane, the version of upstream's release branch (e.g. 7.1.1-rc).
+ */
+export function getTypeScriptVersion() {
+    const source = fs.readFileSync(pathUtils.join(goDir, "internal", "core", "version.go"), "utf8");
+    const match = /^var version = "([^"]+)"$/m.exec(source);
+    if (!match) {
+        fail("cannot find the version in tsc/internal/core/version.go");
+    }
+    return match[1];
+}
+
+/**
+ * Asserts that `tsc-p --version` output reports exactly the TypeScript
+ * version the source declares (see getTypeScriptVersion).
+ *
+ * @param {string} output trimmed --version output
+ * @param {string} what names the binary in the failure message
+ */
+export function assertReportsTypeScriptVersion(output, what) {
+    const expected = `Version ${getTypeScriptVersion()}`;
+    if (output !== expected) {
+        fail(`${what} --version printed ${JSON.stringify(output)}, expected ${JSON.stringify(expected)}`);
+    }
+}
+
 // Path to an installed package's bin shim, relative to the project root
 // (e.g. "node_modules/.bin/tsc-p" or "...tsc-p.cmd" on Windows).
 //

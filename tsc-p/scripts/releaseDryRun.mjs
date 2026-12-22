@@ -11,12 +11,12 @@
 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getManifest, run } from "./lib.mjs";
+import { getManifest, getTypeScriptVersion, run } from "./lib.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const manifest = getManifest();
 
-console.log(`tsc-p release dry run: version ${manifest.version}, TypeScript ${manifest.typescriptVersion}, upstream ${manifest.upstream.commit.slice(0, 10)}`);
+console.log(`tsc-p release dry run: version ${manifest.version}, TypeScript ${getTypeScriptVersion()}, upstream ${manifest.upstream.commit.slice(0, 10)}`);
 
 run(process.execPath, [path.join(here, "launcherTest.mjs")]);
 run(process.execPath, [path.join(here, "build.mjs")]);

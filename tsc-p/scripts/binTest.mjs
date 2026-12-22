@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import pathUtils from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { fail, runCapture, getManifest } from "./lib.mjs";
+import { assertReportsTypeScriptVersion, fail, runCapture, getManifest } from "./lib.mjs";
 
 const manifest = getManifest();
 
@@ -82,7 +82,7 @@ for (const goTarget of goTargets) {
 
         const version = runTscp(goTarget, ["--version"]);
         console.log(`--version -> ${version}`);
-        assert.match(version, /^Version \d+\.\d+\.\d+/, "unexpected --version output");
+        assertReportsTypeScriptVersion(version, goTarget.executable);
 
         fs.writeFileSync(pathUtils.join(projectDir, "src", "greet.ts"), [
             `export interface Greeting {`,
@@ -128,7 +128,7 @@ for (const goTarget of goTargets) {
         const map = JSON.parse(fs.readFileSync(pathUtils.join(projectDir, "dist", "main.js.map"), "utf8"));
         assert.deepEqual(map.sources, ["../src/main.ts"], "js map sources wrong");
 
-        console.log(`bintest passed for ${goTarget.executablePath} (TypeScript ${manifest.typescriptVersion} expected: ${version.includes(manifest.typescriptVersion) ? "matched" : "DIFFERENT — upstream drift"})`);
+        console.log(`bintest passed for ${goTarget.executablePath}`);
     }
     finally {
         if (persistentProject == null) {

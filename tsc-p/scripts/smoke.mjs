@@ -7,7 +7,7 @@ import assert from "node:assert";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fail, packagesOutDir, getManifest, runCapture, localBinPath, tscpDir } from "./lib.mjs";
+import { assertReportsTypeScriptVersion, fail, packagesOutDir, getManifest, runCapture, localBinPath, tscpDir } from "./lib.mjs";
 
 const manifest = getManifest();
 
@@ -55,7 +55,7 @@ for (const goTarget of manifest.currentPlatform.nativeGoTargets) {
         // 1. --version reports the upstream TypeScript version.
         const version = runCapture(binary, ["--version"], { cwd: project }).trim();
         console.log(`tsc-p --version -> ${version}`);
-        assert.match(version, new RegExp(manifest.typescriptVersion.replace(/\./g, "\\.")), "unexpected --version output");
+        assertReportsTypeScriptVersion(version, "tsc-p");
 
         // 2. Compile a fixture with declarations and source maps.
         fs.writeFileSync(path.join(project, "src", "greet.ts"), [
@@ -444,7 +444,7 @@ for (const goTarget of manifest.currentPlatform.nativeGoTargets) {
 
             const wasiVersion = runCapture(wasiBinary, ["--version"], { cwd: wasiProject }).trim();
             console.log(`tsc-p-wasi --version -> ${wasiVersion}`);
-            assert.match(wasiVersion, new RegExp(manifest.typescriptVersion.replace(/\./g, "\\.")), "unexpected tsc-p-wasi --version output");
+            assertReportsTypeScriptVersion(wasiVersion, "tsc-p-wasi");
 
             fs.writeFileSync(path.join(wasiProject, "src", "index.ts"), "export function greet(name: string): string {\n    return `hi, ${name}`;\n}\n");
             fs.writeFileSync(path.join(wasiProject, "tsconfig.json"), JSON.stringify({
@@ -479,7 +479,7 @@ for (const goTarget of manifest.currentPlatform.nativeGoTargets) {
         const platformBinary = localBinPath(goTarget.basename);
         const platformBinaryVersion = runCapture(platformBinary, ["--version"], { cwd: platformBinaryProject }).trim();
         console.log(`${goTarget.executable} --version -> ${platformBinaryVersion}`);
-        assert.match(platformBinaryVersion, new RegExp(manifest.typescriptVersion.replace(/\./g, "\\.")), "unexpected standalone platform binary --version output");
+        assertReportsTypeScriptVersion(platformBinaryVersion, goTarget.executable);
 
         console.log("\nsmoke test passed");
     }

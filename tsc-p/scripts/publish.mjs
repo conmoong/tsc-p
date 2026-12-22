@@ -19,7 +19,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import pathUtils from "node:path";
-import { fail, localBinPath, packagesOutDir, getManifest, runCapture } from "./lib.mjs";
+import { assertReportsTypeScriptVersion, fail, localBinPath, packagesOutDir, getManifest, runCapture } from "./lib.mjs";
 
 const manifest = getManifest();
 const dryRun = process.argv.includes("--dry-run");
@@ -106,7 +106,7 @@ if (!dryRun) {
         // comment for why an absolute path here would be fragile on Windows.
         const binary = localBinPath("tsc-p");
         const version = runCapture(binary, ["--version"], { cwd: dir }).trim();
-        assert.match(version, new RegExp(manifest.typescriptVersion.replace(/\./g, "\\.")), `unexpected --version: ${version}`);
+        assertReportsTypeScriptVersion(version, "tsc-p");
         fs.mkdirSync(pathUtils.join(dir, "src"));
         fs.writeFileSync(pathUtils.join(dir, "src", "main.ts"), "export const answer: number = 42;\n");
         fs.writeFileSync(pathUtils.join(dir, "tsconfig.json"), JSON.stringify({

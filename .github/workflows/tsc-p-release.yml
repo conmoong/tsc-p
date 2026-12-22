@@ -72,7 +72,7 @@ jobs:
       - name: Verify the pinned upstream commit is recorded and is an ancestor
         run: |
           commit="$(node -p 'require("./tsc-p/manifest.json").upstream.commit')"
-          ts_version="$(node -p 'require("./tsc-p/manifest.json").typescriptVersion')"
+          ts_version="$(node --input-type=module -e 'import { getTypeScriptVersion } from "./tsc-p/scripts/lib.mjs"; console.log(getTypeScriptVersion())')"
           echo "manifest: TypeScript $ts_version, upstream commit $commit"
           if ! git merge-base --is-ancestor "$commit" HEAD; then
             echo "manifest upstream commit $commit is not an ancestor of this release" >&2
@@ -197,20 +197,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          export TS_VERSION="$(node --input-type=module -e 'import { getTypeScriptVersion } from "./tsc-p/scripts/lib.mjs"; console.log(getTypeScriptVersion())')"
           gh release create "$GITHUB_REF_NAME" \
             --verify-tag \
             --title "tsc-p $GITHUB_REF_NAME" \
             --notes "$(node -p '
               const m = require("./tsc-p/manifest.json");
               [
-                `tsc-p ${m.version} — unofficial downstream fork of microsoft/TypeScript's tsc/ native compiler.`,
+                `tsc-p ${m.version} — an unofficial downstream fork of the native TypeScript compiler (microsoft/TypeScript, tsc/).`,
                 ``,
-                `- TypeScript version: ${m.typescriptVersion}`,
+                `- TypeScript version: ${process.env.TS_VERSION}`,
                 `- Upstream commit: ${m.upstream.commit}`,
                 `- Targets: ${m.goTargets.map(t => t.name).join(", ")}`,
                 ``,
                 `Install with: npm install --save-dev @conmoong/tsc-p`,
-                `On an unsupported platform, also install: npm install --save-dev @conmoong/tsc-p-wasi`,
+                `On another platform (except Windows), also install: npm install --save-dev @conmoong/tsc-p-wasi`,
               ].join("\n")
             ')" \
             built/tscp/packages/*.tgz \
