@@ -62,7 +62,9 @@ a check that the recorded upstream commit is an ancestor of the release.
 1. Check out the commit being released: `dev` for an edge release (green in
    CI), or the prepared `release-candidate` commit for a stable one. Its
    `tsc-p/manifest.json` must carry the intended `version`.
-2. Rehearse locally: `npm run tscp:release:dry-run`.
+2. Rehearse locally: `npm run tscp:check:runners` (a retired runner label
+   would block publishing; see [Native runners](#native-runners)), then
+   `npm run tscp:release:dry-run`.
 3. Optionally rehearse in CI: run the **tsc-p release** workflow via
    *Run workflow* (workflow_dispatch) on a pushed branch holding that commit
    — identical pipeline, publishes nothing.
@@ -107,9 +109,16 @@ are the table in the README of
 [actions/runner-images](https://github.com/actions/runner-images). A retired
 label shows up as that platform's job being cancelled within about a second,
 with the annotation `The configuration '<label>' is not supported` (read it
-with `gh api repos/<owner>/<repo>/check-runs/<job id>/annotations`). Check the
-manifest's labels against that table before cutting a release, and whenever a
-CI run shows a platform job cancelled instantly.
+with `gh api repos/<owner>/<repo>/check-runs/<job id>/annotations`).
+
+`npm run tscp:check:runners` compares every label tsc-p's workflows use (the
+manifest's, and each literal `runs-on:` in `tsc-p-*.yml`) with that table, and
+names any that is gone together with the labels GitHub lists for the same OS.
+Run it before cutting a release, and whenever a CI run shows a platform job
+cancelled instantly. The `runner-labels` job of
+`tsc-p-upstream-release-watch.yml` runs it every week: for a retired label it
+opens one issue labelled `runner-labels` (a closed one is not reopened) and
+leaves the run red until the label is fixed.
 
 ## npm publishing security
 

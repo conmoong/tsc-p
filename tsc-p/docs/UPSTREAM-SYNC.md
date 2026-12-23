@@ -149,6 +149,15 @@ through a pull request you merge.
   (`v7.1.x` for `release-7.1`) or a later one. There is one issue per
   release, ever: a closed one is not reopened. A new tag is what makes a
   *stable* tsc-p release possible at all.
+- **Runner label check** (the `runner-labels` job of the same workflow): checks
+  that every GitHub runner label tsc-p's workflows use is still in the table
+  GitHub publishes (`tsc-p/scripts/checkRunnerLabels.mjs`, also
+  `npm run tscp:check:runners`). A retired label cancels its job within a second
+  and blocks publishing, so this finds it a week at a time instead of at
+  release time. It opens one issue labelled `runner-labels` per set of retired
+  labels (a closed one is not reopened) and keeps the run red until the label is
+  fixed; a list it cannot read also fails the run but is not reported as a
+  retired label.
 
 ### `TSCP_SYNC_TOKEN`
 

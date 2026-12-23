@@ -1,13 +1,20 @@
-# tsc-p upstream release watch: once a week, checks whether upstream has
-# published a stable TypeScript release of the minor tsc-p's release lane
-# follows (manifest upstream.releaseBranch, e.g. release-7.1 -> v7.1.x), or of
-# a later minor, and opens a tracking issue for each new one. It never merges
-# or publishes anything; the sync itself follows tsc-p/docs/UPSTREAM-SYNC.md.
+# tsc-p upstream release watch: two weekly checks, neither of which merges or
+# publishes anything.
 #
-# A new tag is the signal that a stable tsc-p release becomes possible at all:
-# under the versioning policy, only a real upstream.tag permits a non-
-# prerelease version. Keeping the candidate branch current is a separate,
-# continuous job (tsc-p-release-candidate.yml).
+# `watch` checks whether upstream has published a stable TypeScript release of
+# the minor tsc-p's release lane follows (manifest upstream.releaseBranch, e.g.
+# release-7.1 -> v7.1.x), or of a later minor, and opens a tracking issue for
+# each new one; the sync itself follows tsc-p/docs/UPSTREAM-SYNC.md. A new tag is
+# the signal that a stable tsc-p release becomes possible at all: under the
+# versioning policy, only a real upstream.tag permits a non-prerelease version.
+# Keeping the candidate branch current is a separate, continuous job
+# (tsc-p-release-candidate.yml).
+#
+# `runner-labels` checks that the GitHub runner labels tsc-p's workflows ask for
+# are still offered (tsc-p/scripts/checkRunnerLabels.mjs). GitHub retires them
+# about yearly, a retired label cancels its job within a second, and the release
+# workflow's publish job waits for every platform's test job, so one dead label
+# blocks every release. This finds it a week at a time instead of at release time.
 
 name: tsc-p upstream release watch
 
@@ -79,3 +86,49 @@ jobs:
           3. Review upstream packaging changes (packages/typescript, Herebyfile.mjs, tsc/go.mod).
           4. Run npm run tscp:release:dry-run and the byte-parity check on the candidate.
           5. Set a stable version in the candidate's tsc-p/manifest.json (the versioning policy forbids a prerelease suffix with a real upstream.tag), commit it, and release that commit by pushing a protected v-tag per tsc-p/docs/RELEASING.md."
+
+  runner-labels:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: dev
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      - name: Compare the labels our workflows use with the ones GitHub lists
+        id: check
+        run: |
+          # Exit status 0: every label is listed. 1: some are not. 2: the list
+          # could not be read. Keep going on 1 and 2 so the steps below can act.
+          set +e
+          npm run -s tscp:check:runners > runner-labels.txt 2>&1
+          code=$?
+          cat runner-labels.txt
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Open an issue for a retired label
+        if: steps.check.outputs.code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          missing=$(sed -n 's/^  MISSING  \([^ ]*\).*/\1/p' runner-labels.txt | paste -sd, - | sed 's/,/, /g')
+          title="GitHub no longer offers the runner label: $missing"
+          gh label create runner-labels --color D93F0B --description "A GitHub runner label tsc-p uses is no longer offered" --force >/dev/null 2>&1 || true
+          # --state all: one issue per set of retired labels, ever. A label stays
+          # gone until someone fixes it, so a closed issue must stay closed.
+          existing=$(gh issue list --label runner-labels --state all --search "\"$title\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null || true)
+          if [ -n "$existing" ]; then
+            echo "issue #$existing already covers this"
+            exit 0
+          fi
+          { echo '```'; cat runner-labels.txt; echo '```'; } > issue-body.md
+          gh issue create --title "$title" --label runner-labels --body-file issue-body.md
+
+      # A retired label, or a list we could not read, leaves the run red until
+      # someone looks: the check is failing whether or not an issue exists.
+      - name: Fail the run when the check did not pass
+        if: steps.check.outputs.code != '0'
+        run: exit 1
