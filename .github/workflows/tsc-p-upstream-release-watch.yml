@@ -1,0 +1,134 @@
+# tsc-p upstream release watch: two weekly checks, neither of which merges or
+# publishes anything.
+#
+# `watch` checks whether upstream has published a stable TypeScript release of
+# the minor tsc-p's release lane follows (manifest upstream.releaseBranch, e.g.
+# release-7.1 -> v7.1.x), or of a later minor, and opens a tracking issue for
+# each new one; the sync itself follows tsc-p/docs/UPSTREAM-SYNC.md. A new tag is
+# the signal that a stable tsc-p release becomes possible at all: under the
+# versioning policy, only a real upstream.tag permits a non-prerelease version.
+# Keeping the candidate branch current is a separate, continuous job
+# (tsc-p-release-candidate.yml).
+#
+# `runner-labels` checks that the GitHub runner labels tsc-p's workflows ask for
+# are still offered (tsc-p/scripts/checkRunnerLabels.mjs). GitHub retires them
+# about yearly, a retired label cancels its job within a second, and the release
+# workflow's publish job waits for every platform's test job, so one dead label
+# blocks every release. This finds it a week at a time instead of at release time.
+
+name: tsc-p upstream release watch
+
+on:
+  schedule:
+    - cron: "0 20 * * 0" # weekly, Sunday 20:00 UTC (Monday morning AEST)
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  issues: write
+
+# gh resolves its target repository from the git remotes, and prefers a remote
+# named `upstream` over `origin` -- the fork-workflow default, and wrong here:
+# the canary and the port both add microsoft/TypeScript as `upstream`, which
+# silently aimed every gh call at upstream's repo. Pin it explicitly.
+env:
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: dev
+
+      - name: Compare the latest upstream stable tag with the release lane
+        id: compare
+        run: |
+          latest=$(git ls-remote --tags https://github.com/microsoft/TypeScript 'refs/tags/v*' \
+            | awk -F'refs/tags/v' '{print $2}' \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sort -V | tail -1)
+          lane=$(node -p 'require("./tsc-p/manifest.json").upstream.releaseBranch')
+          # release-7.1 -> 7.1.0: any stable tag from the lane's minor on is news.
+          floor="${lane#release-}.0"
+          echo "latest upstream stable: ${latest:-<none>}; release lane: $lane"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          # The release branch carrying the tag: 7.1.2 -> release-7.1.
+          echo "tag_lane=release-${latest%.*}" >> "$GITHUB_OUTPUT"
+          if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$floor" "$latest" | sort -V | head -1)" = "$floor" ]; then
+            echo "newer=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "newer=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open a tracking issue for the new upstream release
+        if: steps.compare.outputs.newer == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Upstream TypeScript ${{ steps.compare.outputs.latest }} released"
+          gh label create upstream-release --color 1D76DB --description "A new upstream TypeScript release to pin" --force >/dev/null 2>&1 || true
+          # --state all: one issue per upstream release, ever. A tag stays the
+          # newest for weeks, so a closed issue must stay closed.
+          existing=$(gh issue list --label upstream-release --state all --search "\"$title\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null || true)
+          if [ -n "$existing" ]; then
+            echo "issue #$existing already covers this release"
+            exit 0
+          fi
+          tag="v${{ steps.compare.outputs.latest }}"
+          tag_lane="${{ steps.compare.outputs.tag_lane }}"
+          gh issue create --title "$title" --label upstream-release --body "Upstream has tagged $tag on microsoft/TypeScript.
+
+          Follow \"Syncing to a new stable release\" in tsc-p/docs/UPSTREAM-SYNC.md:
+          1. If upstream.releaseBranch in tsc-p/manifest.json is not $tag_lane, the tag belongs to a newer minor: set it to $tag_lane on dev first.
+          2. Port dev onto the tag: git fetch --no-tags upstream $tag_lane main, git fetch --no-tags upstream tag $tag, then npm run tscp:port -- --onto $tag --lane $tag_lane --from dev. Upstream's stable tags are not ancestors of main, so they cannot be merged. The port stamps upstream.tag and upstream.commit.
+          3. Review upstream packaging changes (packages/typescript, Herebyfile.mjs, tsc/go.mod).
+          4. Run npm run tscp:release:dry-run and the byte-parity check on the candidate.
+          5. Set a stable version in the candidate's tsc-p/manifest.json (the versioning policy forbids a prerelease suffix with a real upstream.tag), commit it, and release that commit by pushing a protected v-tag per tsc-p/docs/RELEASING.md."
+
+  runner-labels:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: dev
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      - name: Compare the labels our workflows use with the ones GitHub lists
+        id: check
+        run: |
+          # Exit status 0: every label is listed. 1: some are not. 2: the list
+          # could not be read. Keep going on 1 and 2 so the steps below can act.
+          set +e
+          npm run -s tscp:check:runners > runner-labels.txt 2>&1
+          code=$?
+          cat runner-labels.txt
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Open an issue for a retired label
+        if: steps.check.outputs.code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          missing=$(sed -n 's/^  MISSING  \([^ ]*\).*/\1/p' runner-labels.txt | paste -sd, - | sed 's/,/, /g')
+          title="GitHub no longer offers the runner label: $missing"
+          gh label create runner-labels --color D93F0B --description "A GitHub runner label tsc-p uses is no longer offered" --force >/dev/null 2>&1 || true
+          # --state all: one issue per set of retired labels, ever. A label stays
+          # gone until someone fixes it, so a closed issue must stay closed.
+          existing=$(gh issue list --label runner-labels --state all --search "\"$title\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null || true)
+          if [ -n "$existing" ]; then
+            echo "issue #$existing already covers this"
+            exit 0
+          fi
+          { echo '```'; cat runner-labels.txt; echo '```'; } > issue-body.md
+          gh issue create --title "$title" --label runner-labels --body-file issue-body.md
+
+      # A retired label, or a list we could not read, leaves the run red until
+      # someone looks: the check is failing whether or not an issue exists.
+      - name: Fail the run when the check did not pass
+        if: steps.check.outputs.code != '0'
+        run: exit 1

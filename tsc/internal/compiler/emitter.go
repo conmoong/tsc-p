@@ -89,6 +89,7 @@ func (e *emitter) runScriptTransformers(emitResolver printer.EmitResolver, sourc
 	for _, transformer := range getScriptTransformers(emitResolver, e.host, sourceFile) {
 		sourceFile = transformer.TransformSourceFile(sourceFile)
 	}
+	e.tscpTakeScriptDiagnostics(sourceFile) // tsc-p modification: see tscp_emitter.go
 	return sourceFile
 }
 
@@ -101,6 +102,7 @@ func (e *emitter) runDeclarationTransformers(emitResolver printer.EmitResolver, 
 		sourceFile = transformer.TransformSourceFile(sourceFile)
 		diags = append(diags, transformer.GetDiagnostics()...)
 	}
+	sourceFile = e.tscpRunDeclarationPlugins(emitResolver, sourceFile) // tsc-p modification: see tscp_emitter.go
 	return sourceFile, diags
 }
 
@@ -189,6 +191,8 @@ func getScriptTransformers(emitResolver printer.EmitResolver, host printer.EmitH
 	}
 
 	tx = append(tx, estransforms.NewUseStrictTransformer(&opts))
+
+	tx = tscpAppendScriptTransformers(tx, emitContext, host) // tsc-p modification: see tscp_emitter.go
 
 	// transform module syntax
 	tx = append(tx, getModuleTransformer(&opts))

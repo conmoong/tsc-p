@@ -72,9 +72,9 @@ func EmitAndReportStatistics(ctx context.Context, input EmitInput) (CompileAndEm
 		statistics.Report(input.Writer, input.Testing)
 	}
 
-	if result.EmitResult.EmitSkipped && len(result.Diagnostics) > 0 {
+	if result.EmitResult.EmitSkipped && hasErrorDiagnostics(result.Diagnostics) { // tsc-p modification: see tscp_status.go
 		result.Status = ExitStatusDiagnosticsPresent_OutputsSkipped
-	} else if len(result.Diagnostics) > 0 {
+	} else if hasErrorDiagnostics(result.Diagnostics) { // tsc-p modification
 		result.Status = ExitStatusDiagnosticsPresent_OutputsGenerated
 	}
 	return result, statistics

@@ -1045,12 +1045,14 @@ func parseConfig(
 		// we wouldn't know which directory to use unless we store it here.
 		ownConfig.options.PathsBasePath = basePath
 	}
+	var tscpPlugins []any // tsc-p modification: see tscp_plugins.go
 
 	applyExtendedConfig := func(result *extendsResult, extendedConfigPath tspath.RootedFilePath) {
 		extendedConfig, extendedErrors := getExtendedConfig(sourceFile, extendedConfigPath, fs, resolutionStack, extendedConfigCache, result)
 		errors = append(errors, extendedErrors...)
 		if extendedConfig != nil && extendedConfig.options != nil {
 			extendsRaw := extendedConfig.raw
+			tscpPlugins = tscpExtendedPlugins(extendsRaw, tscpPlugins) // tsc-p modification: see tscp_plugins.go
 			relativeDifference := ""
 			rebaseExtendedSpecs := func(specs []any) []any {
 				return core.Map(specs, func(value any) any {
@@ -1143,6 +1145,7 @@ func parseConfig(
 		if result.compileOnSave && !ownConfig.raw.(*collections.OrderedMap[string, any]).Has("compileOnSave") {
 			ownConfig.raw.(*collections.OrderedMap[string, any]).Set("compileOnSave", result.compileOnSave)
 		}
+		tscpApplyExtendedPlugins(ownConfig.raw, tscpPlugins) // tsc-p modification: see tscp_plugins.go
 		if sourceFile != nil {
 			for extendedSourceFile := range result.extendedSourceFiles.Keys() {
 				if caseSensitivity.PathKey(extendedSourceFile.AsPath()) != resolvedPath {
